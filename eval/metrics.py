@@ -1,17 +1,18 @@
 """FROZEN. Task errors, the score r and the record criterion.
 
-    python eval/metrics.py runs/a/eval.json runs/b/eval.json runs/c/eval.json    # record check over seeds
+    python eval/metrics.py runs/s*/crossing.json [--prev records/<old>/crossing-*.json]    # record check
 
-err   = TabArena metric_error: 1 - ROC AUC (binary), log-loss (multiclass)
-r     = exp(mean over tasks of log((err + EPS) / (err_catboost + EPS)));   target r <= 1 (CatBoost-default level)
-record: >= 3 seeds, every r <= 1, one-sided t-test of log r < 0 with p < 0.05; time = mean train_time_s
+err    = TabArena metric_error: 1 - ROC AUC (binary), log-loss (multiclass)
+r      = exp(mean over tasks of log((err + EPS) / (err_catboost + EPS)));   target r <= 1 (CatBoost-default level)
+run    = time (run.sh clock) at its first snapshot on the 250-step grid with r <= 1 (eval/watch.py -> crossing.json)
+record = >= 3 seeds, all cross, time = mean crossing time; to replace a record, the times must also be lower than
+         the previous record's in a one-sided Welch t-test with p < 0.05
 """
 import json
 import math
-import sys
 
 import numpy as np
-from scipy.stats import ttest_1samp
+from scipy.stats import ttest_ind
 from sklearn.metrics import log_loss, roc_auc_score
 
 EPS = 1e-3
@@ -48,15 +49,27 @@ def score(errors: dict, ref: dict, manifest: dict) -> dict:
     )
 
 
-def record_check(results: list) -> dict:
-    rs = [x["r"] for x in results]
-    times = [x.get("train_time_s") for x in results]
-    p = ttest_1samp(np.log(rs), 0.0, alternative="less").pvalue if len(rs) > 1 else float("nan")
-    ok = len(rs) >= MIN_SEEDS and all(r <= TARGET for r in rs) and p < P_MAX and None not in times
-    return dict(valid=bool(ok), n=len(rs), r=rs, r_mean=float(np.mean(rs)), p=float(p),
-                train_time_s=times, train_time_mean_s=float(np.mean(times)) if None not in times else None)
+def record_check(crossings: list, prev: list | None = None) -> dict:
+    from watch import GRID
+
+    times = [c.get("time_s") for c in crossings]
+    ok = (len(crossings) >= MIN_SEEDS and all(c["crossed"] and c.get("grid") == GRID for c in crossings)
+          and None not in times and len({c.get("seed") for c in crossings}) == len(crossings))
+    out = dict(valid=bool(ok), n=len(crossings), time_s=times, steps=[c.get("step") for c in crossings],
+               r=[c.get("r") for c in crossings], time_mean_s=float(np.mean(times)) if ok else None)
+    if ok and prev:
+        old = [c["time_s"] for c in prev]
+        p = ttest_ind(times, old, equal_var=False, alternative="less").pvalue
+        out.update(prev_time_mean_s=float(np.mean(old)), p=float(p), beats_prev=bool(p < P_MAX))
+    return out
 
 
 if __name__ == "__main__":
-    results = [json.load(open(f)) for f in sys.argv[1:]]
-    print(json.dumps(record_check(results), indent=1))
+    import argparse
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("crossings", nargs="+")
+    ap.add_argument("--prev", nargs="*", default=None)
+    a = ap.parse_args()
+    load = lambda fs: [json.load(open(f)) for f in fs]
+    print(json.dumps(record_check(load(a.crossings), load(a.prev) if a.prev else None), indent=1))

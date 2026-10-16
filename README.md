@@ -23,12 +23,18 @@ eval in the shortest end-to-end time on 2x RTX PRO 6000.
    task. That call is one forward pass: no ensembling, no fine-tuning, no per-task tuning.
 4. The frozen files do not change: `run.sh`, `eval/*`, `tools/export_ba.py`, `tools/catboost_ref.py`.
    Everything else may change: architecture, prior, optimizer, systems.
-5. **Clock:** `run.sh` measures from just before `torchrun` until `final.pt` is on disk. This includes imports,
-   compilation, prior generation and all training steps. It does not include environment setup or eval.
-6. **Hardware:** `slurm/run.sbatch`: 2x RTX PRO 6000, 64 CPU cores, 256 GB RAM.
-7. **Record:** at least 3 seeds; every run has r <= 1; a one-sided t-test of log r < 0 gives p < 0.05;
-   the record time is the mean `train_time_s`. A new record must be faster than the current record, with both
-   rerun on the same node type. `python eval/metrics.py runs/*/eval-final.json` does the check.
+5. **Clock:** starts in `run.sh` just before `torchrun`. A run's time is the clock at its **first snapshot on the
+   250-step grid with r <= 1**. This includes imports, compilation, prior generation, all training steps and the
+   snapshot copies. Environment setup and eval are outside: `eval/watch.py` evaluates the snapshots on another GPU,
+   writes `crossing.json` and then `STOP`, and `train.py` stops at its next snapshot.
+6. **Snapshot contract** for `train.py`: every 250 steps, write `snap-step<NNNNNN>.pt` with `config`, `state_dict`,
+   `step`, `args` (with `seed`, `steps`) and `time_s` (seconds since `$TABRUN_T0`, at the end of that step), and
+   stop when `STOP` exists. `load_model` must accept these files.
+7. **Hardware:** `slurm/run.sbatch`: 2x RTX PRO 6000, 64 CPU cores, 256 GB RAM (watcher: 1 extra GPU).
+8. **Record:** at least 3 seeds (different `--seed`), all cross; the record time is the mean crossing time.
+   To replace a record, the new times must also be lower than the previous record's in a one-sided Welch t-test
+   with p < 0.05, with both measured on the same node type.
+   `python eval/metrics.py runs/NAME/seed*/crossing.json --prev records/OLD/crossing-*.json` does the check.
 
 ## Records
 
@@ -39,14 +45,22 @@ eval in the shortest end-to-end time on 2x RTX PRO 6000.
 ## Run
 
 ```bash
-uv sync                                         # torch 2.9.1 + cu128
-sbatch slurm/run.sbatch runs/my-run --steps N   # timed training, then eval
-sbatch slurm/eval.sbatch runs/my-run/final.pt   # eval only
-python eval/metrics.py runs/seed*/eval-final.json   # record check over seeds
+uv sync                                             # torch 2.9.1 + cu128
+slurm/record.sh NAME "0 1 2" --steps N              # per seed: training job (2 GPUs) + watcher job (1 GPU)
+python tools/curve.py runs/NAME/seed0               # r against step and clock, live
+python eval/metrics.py runs/NAME/seed*/crossing.json [--prev records/OLD/crossing-*.json]   # record check
+sbatch slurm/eval.sbatch CKPT                       # eval any checkpoint
 ```
 
-`run.sh` writes `train_time.json` and `train.log`. `eval/run_eval.py` writes `eval-<ckpt>.json` with r, the
-win rate against CatBoost, r per slice and the error of every task.
+- `--steps` sets the length of the cosine schedule; the run usually stops earlier, at its crossing.
+- Snapshots hold the full state (weights, Muon momentum, step, args). The watcher keeps only the bracket: the
+  last snapshot above the target and the crossing one.
+- The prior stream is seeded per step from `(seed, rank, step)`, so it is the same for any `--workers` and
+  `--resume SNAPSHOT --out NEW_DIR` continues a run exactly. To find the exact crossing step (research, not
+  timed): resume from the `below` snapshot with `--snap-every 25` and run `eval/watch.py NEW_DIR --grid 25`.
+  The time at that step is in the original run's `log.jsonl`.
+- `eval/run_eval.py` writes `eval-<ckpt>.json` with r, the win rate against CatBoost, r per slice and the error
+  of every task. `run.sh` writes `train.log` and `train_time.json` (wall time of the whole run).
 
 ## Layout
 
@@ -54,14 +68,17 @@ win rate against CatBoost, r per slice and the error of every task.
 |---|---|---|
 | `train.py` | editable | model, Muon, training loop, `load_model` / `Model.predict` |
 | `prior.py` | editable | on-the-fly synthetic prior (TabICLv2 graph_scm, CPU workers) |
-| `run.sh` | frozen | timer + `torchrun` |
+| `run.sh` | frozen | clock start + `torchrun` |
 | `eval/run_eval.py`, `eval/metrics.py` | frozen | harness, score, record check |
+| `eval/watch.py` | frozen | evaluates grid snapshots, finds the crossing, stops the run |
 | `eval/MANIFEST.json` | frozen | task list, shapes, sha256 of every task file |
 | `eval/catboost_ref.json` | frozen | CatBoost-default error per task (mean of seeds 0-2); raw runs in `.jsonl` |
 | `tools/export_ba.py` | frozen | one-time export of the eval data from TabArena |
 | `tools/catboost_ref.py` | frozen | one-time CatBoost reference |
 | `tools/check_port.py` | check | `train.Model` equals upstream Kumo Tabular on the released weights |
 | `tools/baselines.py` | check | sanity models for the harness (class prior, released Kumo weights) |
+| `tools/curve.py` | tool | r against step and clock for a run |
+| `slurm/record.sh` | tool | launches training + watcher per seed |
 
 The eval data (about 110 MB of `.npz`) is outside git, at `$TABRUN_DATA` (default
 `/path/to/tabrun-data`). `run_eval.py` checks every file against the hashes in `MANIFEST.json`.
