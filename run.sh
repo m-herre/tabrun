@@ -10,6 +10,8 @@ mkdir -p "$OUT"
 rm -f "$OUT/final.pt" "$OUT/train_time.json"
 # no network during training: synthetic data only
 export http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9
+# 2-rank NCCL P2P returns wrong data and hangs on this cluster; world=4 is fine
+export NCCL_P2P_DISABLE=1
 NGPU=${NGPU:-2}
 start=$(date +%s.%N)
 .venv/bin/torchrun --standalone --nproc_per_node="$NGPU" train.py --out "$OUT" "$@" 2>&1 | tee "$OUT/train.log"

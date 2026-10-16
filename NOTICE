@@ -1,0 +1,9 @@
+tabrun
+
+train.py contains code adapted from NVIDIA structured-data-models
+(https://github.com/NVIDIA/structured-data-models, commit f20f287e28ee6bba069b2e4fa1248113f6f128a6),
+sdm/models/kumo/tabular/ and sdm/nn/, Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES,
+licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).
+Changes: reduced to the training path, numerical cells only, no KV cache, no ECOC.
+
+prior.py and the optimizer in train.py are adapted from tabicl 2.2.0 (BSD-3-Clause, see LICENSE-tabicl).
