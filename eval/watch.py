@@ -24,6 +24,7 @@ sys.path.insert(0, str(HERE))
 from metrics import TARGET  # noqa: E402
 
 GRID = 250
+STALL_S = 1800  # no train.log update for this long and no final.pt: training died
 SNAP = re.compile(r"snap-step(\d+)\.pt$")
 
 
@@ -89,6 +90,9 @@ def main() -> None:
             for _, f in snaps:
                 if f.name not in (crossing["snapshot"], crossing["below"]) and (evaluated(f) or not args.no_stop):
                     f.unlink(missing_ok=True)
+        log = run / "train.log"
+        if not final.exists() and log.exists() and time.time() - log.stat().st_mtime > STALL_S:
+            sys.exit(f"{run}: training stalled or died (train.log unchanged for {STALL_S} s, no final.pt)")
         ended = final.exists() and all(evaluated(f) for _, f in grid)
         if crossing and (ended or not args.no_stop and final.exists()):
             break

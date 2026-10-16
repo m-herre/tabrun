@@ -56,7 +56,7 @@ eval in the shortest end-to-end time on 2x RTX PRO 6000.
 
 ```bash
 uv sync                                             # torch 2.9.1 + cu128
-slurm/record.sh NAME "0 1 2" --steps N              # per seed: training job (2 GPUs) + watcher job (1 GPU)
+slurm/record.sh NAME "0 1 2" --steps N              # a training job (2 GPUs) per seed + one watcher job (1 GPU)
 python tools/curve.py runs/NAME/seed0               # r against step and clock, live
 python eval/metrics.py runs/NAME [--prev records/OLD]  # record check
 sbatch slurm/eval.sbatch CKPT                       # eval any checkpoint
@@ -89,7 +89,7 @@ sbatch slurm/eval.sbatch CKPT                       # eval any checkpoint
 | `tools/check_port.py` | check | `train.Model` equals upstream Kumo Tabular on the released weights |
 | `tools/baselines.py` | check | sanity models for the harness (class prior, released Kumo weights) |
 | `tools/curve.py` | tool | r against step and clock for a run |
-| `slurm/record.sh` | frozen | launches training + watcher per seed, launch ledger |
+| `slurm/record.sh` | frozen | launches the seeds and one watcher, launch ledger |
 
 The eval data (about 110 MB of `.npz`) is outside git, at `$TABRUN_DATA` (default
 `/path/to/tabrun-data`). `run_eval.py` checks every file against the hashes in `MANIFEST.json`.

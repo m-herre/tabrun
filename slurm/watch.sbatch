@@ -6,6 +6,7 @@
 #SBATCH --mem=64G
 #SBATCH -t 24:00:00
 #SBATCH -o slurm_logs/%x-%j.out
-# Evaluate a run's grid snapshots as they appear, find the crossing, stop training there (eval/watch.py).
-#   sbatch slurm/watch.sbatch RUN_DIR [watch.py args...]
-.venv/bin/python eval/watch.py "$@"
+# Watch one or more runs (one eval/watch.py each, sharing the GPU); ends when all of them end.
+#   sbatch slurm/watch.sbatch RUN_DIR [RUN_DIR...]
+for run in "$@"; do .venv/bin/python eval/watch.py "$run" 2>&1 | sed "s|^|$(basename "$run"): |" & done
+wait
