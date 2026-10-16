@@ -1,0 +1,388 @@
+"""EDITABLE. Train a tabular in-context classifier from scratch on the on-the-fly prior (``prior.py``).
+
+    torchrun --standalone --nproc_per_node=2 train.py --out runs/x      # what run.sh does (timed)
+
+The eval harness only uses ``load_model(path)`` and ``Model.predict(...)``; everything else may change.
+
+Model: the NVIDIA Kumo Tabular "small" architecture (structured-data-models @ f20f287, Apache-2.0, see NOTICE),
+reduced to its training path: Fourier cell embedding -> interleaved column (induced attention over rows) and
+row (attention over features + readout tokens) blocks -> ICL transformer over rows. Numerical cells only, no
+KV cache, no ECOC (the head covers MAX_CLASSES directly). ``tools/check_port.py`` checks it against upstream.
+Optimizer, schedule and data stream: TabICLv2 stage 1 as in nanotabiclv2-mainref (Muon, warmup-cosine).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import random
+import time
+from contextlib import nullcontext
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+from torch import Tensor, nn
+
+MAX_CLASSES = 20
+CONFIG = dict(num_classes=MAX_CLASSES, cell_dim=128, embed_layers=4, embed_heads=4, inducing_points=128,
+              group_size=3, frequencies=32, readout_tokens=4, icl_dim=512, icl_layers=12, icl_heads=8)
+TINY = dict(cell_dim=16, embed_layers=1, inducing_points=8, frequencies=4, icl_dim=64, icl_layers=1, icl_heads=2)
+
+# ============================================================================================ model
+
+
+class LogScale(nn.Module):
+    """q * a_h * log(n_keys): length-aware attention temperature, one learned coefficient per head."""
+
+    def __init__(self, heads: int, head_dim: int = 0, gate_hidden: int = 0):
+        super().__init__()
+        self.head_scale = nn.Parameter(torch.rand(heads))
+        self.gate = None
+        if gate_hidden:  # GatedLogScale: extra factor 1 + tanh(g(q)), initialised to 1
+            self.gate = nn.Sequential(nn.Linear(head_dim, gate_hidden), nn.GELU(), nn.Linear(gate_hidden, head_dim))
+            nn.init.zeros_(self.gate[-1].weight)
+            nn.init.zeros_(self.gate[-1].bias)
+
+    def forward(self, q: Tensor, n_keys: int) -> Tensor:  # q [..., S, H, hd]
+        out = q * (math.log(max(n_keys, 1)) * self.head_scale.to(q.dtype)).view(-1, 1)
+        return out if self.gate is None else out * (1 + self.gate(q).tanh())
+
+
+def rope(x: Tensor, theta: float = 100_000.0) -> Tensor:
+    """Rotary embedding over dim -3 (positions), split-half layout. x [..., S, H, hd]."""
+    hd = x.size(-1)
+    inv_freq = 1.0 / (theta ** (torch.arange(0, hd, 2, device=x.device, dtype=torch.float32) / hd))
+    freq = torch.arange(x.size(-3), device=x.device, dtype=torch.float32)[:, None] * inv_freq
+    sin, cos = freq.sin()[:, None].to(x.dtype), freq.cos()[:, None].to(x.dtype)
+    x1, x2 = x.chunk(2, -1)
+    return torch.cat((x1 * cos - x2 * sin, x2 * cos + x1 * sin), -1)
+
+
+def attend(q: Tensor, k: Tensor, v: Tensor) -> Tensor:
+    """SDPA over [..., S, H, hd] with broadcast leading dims."""
+    batch = torch.broadcast_shapes(q.shape[:-3], k.shape[:-3])
+    q, k, v = (t.expand(*batch, *t.shape[-3:]).reshape(-1, *t.shape[-3:]).transpose(1, 2) for t in (q, k, v))
+    o = F.scaled_dot_product_attention(q, k, v).transpose(1, 2)
+    return o.reshape(*batch, *o.shape[-3:])
+
+
+class Block(nn.Module):
+    """Pre-norm cross-attention block: x = q + attn(norm(q), norm(kv)); x = x + mlp(x). QK RMS-normed per head."""
+
+    def __init__(self, dim: int, heads: int, scale: LogScale | None = None, use_rope: bool = False):
+        super().__init__()
+        self.heads, self.use_rope, self.scale = heads, use_rope, scale
+        self.q_norm, self.kv_norm = nn.RMSNorm(dim), nn.RMSNorm(dim)
+        self.qkv = nn.Linear(dim, 3 * dim)
+        self.out = nn.Linear(dim, dim)
+        self.mlp = nn.Sequential(nn.RMSNorm(dim), nn.Linear(dim, 2 * dim), nn.GELU(), nn.Linear(2 * dim, dim))
+        for lin in (self.out, self.mlp[-1]):
+            nn.init.zeros_(lin.weight)
+            nn.init.zeros_(lin.bias)
+
+    def forward(self, q: Tensor, kv: Tensor) -> Tensor:  # q [..., Q, D], kv [..., KV, D]
+        D, H = q.size(-1), self.heads
+        w_q, w_kv = self.qkv.weight.split([D, 2 * D])
+        b_q, b_kv = self.qkv.bias.split([D, 2 * D])
+        query = F.linear(self.q_norm(q), w_q, b_q).unflatten(-1, (H, D // H))
+        key, value = F.linear(self.kv_norm(kv), w_kv, b_kv).unflatten(-1, (2 * H, D // H)).chunk(2, -2)
+        if self.use_rope:
+            query, key = rope(query), rope(key)
+        query = F.rms_norm(query, (D // H,), eps=1e-6)
+        key = F.rms_norm(key, (D // H,), eps=1e-6)
+        if self.scale is not None:
+            query = self.scale(query, kv.size(-2))
+        x = q + self.out(attend(query, key, value).flatten(-2))
+        return x + self.mlp(x)
+
+
+class InducedBlock(nn.Module):
+    """Set-transformer ISAB: M learned points attend to the context, then the queries attend to the points."""
+
+    def __init__(self, dim: int, heads: int, points: int):
+        super().__init__()
+        self.inducing_points = nn.Parameter(torch.empty(points, dim))
+        nn.init.trunc_normal_(self.inducing_points, std=0.02)
+        self.inducing = Block(dim, heads, scale=LogScale(heads))
+        self.output = Block(dim, heads)
+
+    def forward(self, q: Tensor, kv: Tensor) -> Tensor:
+        return self.output(q, self.inducing(self.inducing_points, kv))
+
+
+class CellEmbedding(nn.Module):
+    """Each cell plus the cells at column offsets 1, 3, ... (group) -> Fourier features -> D; train-mean imputation
+    with a learned missingness projection."""
+
+    def __init__(self, dim: int, group_size: int, frequencies: int):
+        super().__init__()
+        self.group_size = group_size
+        self.num_freq = nn.Parameter(torch.randn(group_size, frequencies))
+        self.num_lin = nn.Linear(2 * frequencies, dim)
+        self.nan_lin = nn.Linear(group_size, dim, bias=False)
+
+    def forward(self, x: Tensor, n_train: int) -> Tensor:  # x [B, R, C] -> [B, R, C, D]
+        C, G = x.size(-1), self.group_size
+        missing = x.isnan()
+        mean = x[:, :n_train].nanmean(1, keepdim=True).nan_to_num(0.0)
+        x = torch.where(missing, mean, x)
+        idx = (torch.arange(C, device=x.device)[:, None] + 2 ** torch.arange(G, device=x.device) - 1) % C
+        phase = x[..., idx].float().unsqueeze(-1) * self.num_freq  # [B, R, C, G, F]
+        fourier = torch.cat([phase.sin(), phase.cos()], -1).sum(-2)  # one projection per group member, summed
+        out = F.linear(fourier, self.num_lin.weight, G * self.num_lin.bias)
+        return out + self.nan_lin(missing[..., idx].to(out.dtype))
+
+
+class RowEmbedding(nn.Module):
+    def __init__(self, num_classes, cell_dim, embed_layers, embed_heads, inducing_points, group_size, frequencies,
+                 readout_tokens, **_):
+        super().__init__()
+        self.cell = CellEmbedding(cell_dim, group_size, frequencies)
+        self.y_emb = nn.Embedding(num_classes, cell_dim)
+        self.readout = nn.Parameter(torch.empty(readout_tokens, cell_dim))
+        nn.init.trunc_normal_(self.readout, std=0.02)
+        hd = cell_dim // embed_heads
+        self.col_blocks = nn.ModuleList(InducedBlock(cell_dim, embed_heads, inducing_points)
+                                        for _ in range(embed_layers))
+        self.row_blocks = nn.ModuleList(Block(cell_dim, embed_heads, LogScale(embed_heads, hd, 64), use_rope=True)
+                                        for _ in range(embed_layers))
+        self.norm = nn.RMSNorm(cell_dim)
+
+    def forward(self, x: Tensor, y: Tensor) -> Tensor:  # x [B, R, C], y [B, n_train] -> [B, R, K * D]
+        B, R, _ = x.shape
+        n, K = y.size(1), self.readout.size(0)
+        x = self.cell(x, n)
+        x = torch.cat([x[:, :n] + self.y_emb(y)[:, :, None], x[:, n:]], 1)
+        readout = self.readout.expand(B, R, K, -1)
+        for i, (col, row) in enumerate(zip(self.col_blocks, self.row_blocks)):
+            xc = x.transpose(1, 2)  # [B, C, R, D]: columns attend over rows (through inducing points)
+            xc = col(xc, xc[:, :, :n])
+            x = torch.cat([readout, xc.transpose(1, 2)], 2)  # [B, R, K + C, D]: rows attend over their cells
+            last = i == len(self.row_blocks) - 1
+            x = row(x[:, :, :K] if last else x, x)
+            readout, x = x[:, :, :K], x[:, :, K:]
+        return self.norm(readout).flatten(-2)
+
+
+class ICL(nn.Module):
+    def __init__(self, num_classes, icl_dim, icl_layers, icl_heads, **_):
+        super().__init__()
+        self.y_emb = nn.Embedding(num_classes, icl_dim)
+        self.layers = nn.ModuleList(Block(icl_dim, icl_heads, LogScale(icl_heads)) for _ in range(icl_layers))
+        self.norm = nn.RMSNorm(icl_dim)
+        self.head = nn.Sequential(nn.Linear(icl_dim, 2 * icl_dim), nn.GELU(), nn.Linear(2 * icl_dim, num_classes))
+
+    def forward(self, x: Tensor, y: Tensor) -> Tensor:  # x [B, R, D] -> logits [B, R - n_train, num_classes]
+        n = y.size(1)
+        x = torch.cat([x[:, :n] + self.y_emb(y), x[:, n:]], 1)
+        for i, layer in enumerate(self.layers):
+            x = layer(x[:, n:] if i == len(self.layers) - 1 else x, x[:, :n])
+        return self.head(self.norm(x))
+
+
+class Model(nn.Module):
+    def __init__(self, **config):
+        super().__init__()
+        self.config = config
+        self.row = RowEmbedding(**config)
+        row_dim = config["cell_dim"] * config["readout_tokens"]
+        self.row_project = nn.Identity() if row_dim == config["icl_dim"] else nn.Linear(row_dim, config["icl_dim"])
+        self.icl = ICL(**config)
+
+    def forward(self, x: Tensor, y_train: Tensor) -> Tensor:  # x [B, R, C] (train rows first), y_train [B, n]
+        return self.icl(self.row_project(self.row(x, y_train)), y_train)
+
+    @torch.inference_mode()
+    def predict(self, X_train: np.ndarray, y_train: np.ndarray, X_test: np.ndarray, cat_mask: np.ndarray,
+                n_classes: int) -> Tensor:
+        """The only call the eval harness makes: one forward pass, returns logits [n_test, n_classes]."""
+        dev = next(self.parameters()).device
+        x = torch.from_numpy(np.concatenate([X_train, X_test])).to(dev, torch.float32)
+        x = normalize(x, len(X_train))[None]
+        y = torch.from_numpy(y_train).to(dev).long()[None]
+        with torch.autocast(dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):
+            return self(x, y)[0, :, :n_classes].float()
+
+
+def normalize(x: Tensor, n_train: int, threshold: float = 4.0, clip: float = 100.0) -> Tensor:
+    """The prior's per-column outlier clamp + standardisation, with statistics from the train rows only."""
+    def stats(t):
+        mean = t.nanmean(0)
+        std = (t - mean).pow(2).nansum(0).div((~t.isnan()).sum(0).sub(1).clamp(min=1)).sqrt().clamp(min=1e-6)
+        return mean, std
+
+    tr = x[:n_train]
+    mean, std = stats(tr)
+    inlier = (tr - mean).abs() <= threshold * std
+    m2, s2 = stats(torch.where(inlier, tr, torch.nan))
+    m2, s2 = m2.nan_to_num(0.0), s2.nan_to_num(0.0)
+    x = x.clamp(m2 - threshold * s2, m2 + threshold * s2)
+    mean, std = stats(x[:n_train])
+    return ((x - mean.nan_to_num(0.0)) / std.nan_to_num(1.0)).clamp(-clip, clip)
+
+
+def load_model(path: str, device: str = "cuda") -> Model:
+    ck = torch.load(path, map_location="cpu", weights_only=True)
+    model = Model(**ck["config"])
+    model.load_state_dict(ck["state_dict"])
+    return model.to(device).eval()
+
+# ============================================================================================ optimizer
+
+
+def newton_schulz5(G: Tensor, steps: int = 5) -> Tensor:
+    a, b, c = 3.4445, -4.7750, 2.0315
+    X = G.T if G.size(0) > G.size(1) else G
+    X = X / (X.norm() + 1e-7)
+    for _ in range(steps):
+        A = X @ X.T
+        X = a * X + (b * A + c * A @ A) @ X
+    return X.T if G.size(0) > G.size(1) else X
+
+
+class Muon(torch.optim.Optimizer):
+    """Muon on every parameter (reshaped to 2D), nesterov momentum, decoupled weight decay, lr scaled to match
+    AdamW's update RMS (Moonlight). As TabICLv2 / nanotabiclv2-mainref."""
+
+    def __init__(self, params, lr, weight_decay=0.01, momentum=0.9, matched_adamw_rms=0.2):
+        super().__init__(params, dict(lr=lr, weight_decay=weight_decay, momentum=momentum, rms=matched_adamw_rms))
+
+    @torch.no_grad()
+    def step(self):
+        for group in self.param_groups:
+            for p in group["params"]:
+                if p.grad is None:
+                    continue
+                buf = self.state[p].setdefault("momentum_buffer", torch.zeros_like(p.grad))
+                buf.mul_(group["momentum"]).add_(p.grad)
+                g = p.grad.add(buf, alpha=group["momentum"]).reshape(len(p.grad), -1)
+                p.mul_(1 - group["lr"] * group["weight_decay"])
+                lr = group["lr"] * math.sqrt(max(g.shape)) * group["rms"]
+                p.add_(newton_schulz5(g).view(p.shape), alpha=-lr)
+
+
+def lr_factor(step: int, total: int, warmup: float, lr: float, lr_end: float = 1e-7) -> float:
+    if step < warmup:
+        return step / max(1.0, warmup)
+    progress = (step - warmup) / max(1.0, total - warmup)
+    if progress >= 1.0:
+        return lr_end / lr
+    return (lr_end + (lr - lr_end) * 0.5 * (1 + math.cos(math.pi * progress))) / lr
+
+# ============================================================================================ training
+
+
+def make_stream(batch_size: int, seed: int, workers: int):
+    """Infinite stream of prior batches, generated by CPU worker processes (in-process when workers == 0)."""
+    from prior import STAGE_CONFIG, STAGES, PriorDataset
+
+    torch.manual_seed(seed)
+    np.random.seed(seed)
+    dataset = PriorDataset(**dict(STAGES["stage1"], batch_size=batch_size, max_classes=MAX_CLASSES,
+                                  regression=False, config=STAGE_CONFIG))
+    if workers == 0:
+        return iter(dataset)
+
+    def seed_worker(_):
+        s = torch.initial_seed() % 2**32
+        random.seed(s)
+        np.random.seed(s)
+
+    return iter(torch.utils.data.DataLoader(dataset, batch_size=None, num_workers=workers, prefetch_factor=4,
+                                            pin_memory=True, worker_init_fn=seed_worker, persistent_workers=True,
+                                            multiprocessing_context="spawn"))
+
+
+def save(model: Model, path: str) -> None:
+    torch.save({"config": model.config, "state_dict": model.state_dict()}, path + ".tmp")
+    os.replace(path + ".tmp", path)
+
+
+def main() -> None:
+    p = argparse.ArgumentParser()
+    p.add_argument("--out", required=True)
+    p.add_argument("--steps", type=int, default=20_000)
+    p.add_argument("--batch-size", type=int, default=64, help="global, split across ranks")
+    p.add_argument("--micro-batch-size", type=int, default=4)
+    p.add_argument("--lr", type=float, default=8e-4)
+    p.add_argument("--clip", type=float, default=10.0)
+    p.add_argument("--workers", type=int, default=30, help="prior worker processes per rank")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--log-every", type=int, default=50)
+    p.add_argument("--ckpt-every-min", type=float, default=0, help="calibration only: snapshot every N minutes")
+    p.add_argument("--tiny", action="store_true", help="smoke tests")
+    args = p.parse_args()
+
+    ddp = "RANK" in os.environ
+    if ddp:
+        torch.distributed.init_process_group("nccl")
+        rank, world = int(os.environ["RANK"]), int(os.environ["WORLD_SIZE"])
+        device = f"cuda:{os.environ['LOCAL_RANK']}"
+        torch.cuda.set_device(device)
+    else:
+        rank, world, device = 0, 1, "cuda" if torch.cuda.is_available() else "cpu"
+    master = rank == 0
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cudnn.allow_tf32 = True
+    t0 = time.time()
+
+    torch.manual_seed(args.seed)
+    model = Model(**dict(CONFIG, **(TINY if args.tiny else {}))).to(device)
+    raw = model
+    if ddp:
+        model = nn.parallel.DistributedDataParallel(model, device_ids=[device])
+    opt = Muon(raw.parameters(), lr=args.lr)
+    sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: lr_factor(s, args.steps, 0.01 * args.steps, args.lr))
+    batch = args.batch_size // world
+    stream = make_stream(batch, args.seed + rank, args.workers)
+    amp = torch.autocast("cuda", dtype=torch.bfloat16) if "cuda" in device else nullcontext()
+    if master:
+        os.makedirs(args.out, exist_ok=True)
+        log = open(os.path.join(args.out, "log.jsonl"), "w")
+        print(f"params {sum(p.numel() for p in raw.parameters()) / 1e6:.1f}M  world {world}  batch {args.batch_size}",
+              flush=True)
+    next_snap = args.ckpt_every_min * 60
+
+    for step in range(args.steps):
+        model.train()
+        X, y, d, seq_lens, train_sizes = (t.to_padded_tensor(0.0) if t.is_nested else t for t in next(stream))
+        micro = list(zip(*(t.split(args.micro_batch_size) for t in (X, y, d, seq_lens, train_sizes))))
+        loss_sum = 0.0
+        for i, (X, y, d, T, n) in enumerate(micro):
+            T, n = T[0].item(), n[0].item()  # a micro-batch shares sequence length and train size
+            X = X[:, :T, : d.max().item()].to(device, non_blocking=True)
+            y = y[:, :T].to(device, non_blocking=True).long()
+            sync = model.no_sync() if ddp and i < len(micro) - 1 else nullcontext()
+            with sync:
+                with amp:
+                    logits = model(X, y[:, :n])
+                    loss = F.cross_entropy(logits.flatten(0, 1).float(), y[:, n:].flatten()) / len(micro)
+                loss.backward()
+            loss_sum += loss.item()
+        if args.clip > 0:
+            nn.utils.clip_grad_norm_(raw.parameters(), args.clip)
+        opt.step()
+        opt.zero_grad(set_to_none=True)
+        sched.step()
+        if master:
+            elapsed = time.time() - t0
+            log.write(json.dumps({"step": step + 1, "loss": loss_sum, "time_s": round(elapsed, 2)}) + "\n")
+            if (step + 1) % args.log_every == 0:
+                log.flush()
+                print(f"step {step + 1}/{args.steps} loss {loss_sum:.4f} lr {sched.get_last_lr()[0]:.2e} "
+                      f"elapsed {elapsed:.0f}s", flush=True)
+            if next_snap and elapsed >= next_snap:
+                save(raw, os.path.join(args.out, f"snap-{int(elapsed // 60):05d}min-step{step + 1}.pt"))
+                next_snap += args.ckpt_every_min * 60
+    if master:
+        save(raw, os.path.join(args.out, "final.pt"))
+        log.close()
+        print(f"saved {os.path.join(args.out, 'final.pt')}", flush=True)
+    if ddp:
+        torch.distributed.destroy_process_group()
+
+
+if __name__ == "__main__":
+    main()
