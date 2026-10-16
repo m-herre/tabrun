@@ -2,8 +2,9 @@
 
     uv run --group ref python tools/catboost_ref.py [--data $TABRUN_DATA] [--jobs 8] [--threads 8]
 
-CatBoostClassifier() with default parameters on CPU, categorical columns passed as cat_features, 3 seeds; the
-reference error of a task is the mean over seeds. Results are appended to eval/catboost_ref.jsonl as they finish,
+CatBoostClassifier() with default parameters on CPU, 3 seeds; the reference error of a task is the mean over seeds.
+Preprocessing as AutoGluon gives CatBoost: categoricals as cat_features (strings), each date as days since 1970 plus
+year, month, day and day of week. Results are appended to eval/catboost_ref.jsonl as they finish,
 so a rerun resumes.
 """
 import argparse
@@ -24,23 +25,34 @@ from run_eval import DEFAULT_DATA, load_task  # noqa: E402
 SEEDS = (0, 1, 2)
 
 
-def frame(X: np.ndarray, cat: np.ndarray) -> pd.DataFrame:
-    df = pd.DataFrame(X)
-    for j in np.flatnonzero(cat):  # ordinal codes -> strings, missing -> its own category
-        df[j] = pd.Series(np.where(np.isnan(X[:, j]), -1, X[:, j]).astype(np.int64)).astype(str)
-    return df
+def frame(X: np.ndarray, col_types: np.ndarray) -> tuple[pd.DataFrame, list[str]]:
+    df, cats = {}, []
+    for j, kind in enumerate(col_types):
+        x = X[:, j]
+        if kind == 1:  # ordinal codes -> strings, missing -> its own category
+            df[f"c{j}"] = pd.Series(np.where(np.isnan(x), -1, x).astype(np.int64)).astype(str)
+            cats.append(f"c{j}")
+        elif kind == 2:
+            d = pd.to_datetime(pd.Series(x.astype(np.float64)), unit="D")
+            df[f"d{j}"] = x
+            for part in ("year", "month", "day", "dayofweek"):
+                df[f"d{j}_{part}"] = getattr(d.dt, part).astype(np.float64)
+        else:
+            df[f"n{j}"] = x
+    return pd.DataFrame(df), cats
 
 
 def fit_task(data: str, entry: dict, seed: int, threads: int) -> dict:
     from catboost import CatBoostClassifier
 
     a = load_task(Path(data), entry)
-    cat = list(np.flatnonzero(a["cat_mask"]))
+    X_train, cat = frame(a["X_train"], a["col_types"])
+    X_test, _ = frame(a["X_test"], a["col_types"])
     t = time.time()
     model = CatBoostClassifier(random_seed=seed, thread_count=threads, verbose=False, allow_writing_files=False)
-    model.fit(frame(a["X_train"], a["cat_mask"]), a["y_train"], cat_features=cat)
+    model.fit(X_train, a["y_train"], cat_features=cat)
     proba = np.zeros((len(a["y_test"]), entry["n_classes"]))
-    proba[:, model.classes_.astype(int)] = model.predict_proba(frame(a["X_test"], a["cat_mask"]))
+    proba[:, model.classes_.astype(int)] = model.predict_proba(X_test)
     return dict(dataset=entry["dataset"], seed=seed, error=task_error(entry["metric"], a["y_test"], proba),
                 fit_s=round(time.time() - t, 2))
 

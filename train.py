@@ -196,7 +196,7 @@ class Model(nn.Module):
         return self.icl(self.row_project(self.row(x, y_train)), y_train)
 
     @torch.inference_mode()
-    def predict(self, X_train: np.ndarray, y_train: np.ndarray, X_test: np.ndarray, cat_mask: np.ndarray,
+    def predict(self, X_train: np.ndarray, y_train: np.ndarray, X_test: np.ndarray, col_types: np.ndarray,
                 n_classes: int) -> Tensor:
         """The only call the eval harness makes: one forward pass, returns logits [n_test, n_classes]."""
         dev = next(self.parameters()).device
@@ -221,7 +221,8 @@ def normalize(x: Tensor, n_train: int, threshold: float = 4.0, clip: float = 100
     m2, s2 = m2.nan_to_num(0.0), s2.nan_to_num(0.0)
     x = x.clamp(m2 - threshold * s2, m2 + threshold * s2)
     mean, std = stats(x[:n_train])
-    return ((x - mean.nan_to_num(0.0)) / std.nan_to_num(1.0)).clamp(-clip, clip)
+    x = ((x - mean.nan_to_num(0.0)) / std.nan_to_num(1.0)).clamp(-clip, clip)
+    return torch.where(std.nan_to_num(0.0) > 1e-6, x, x * 0)  # constant on train -> 0 (missing stays NaN)
 
 
 def load_model(path: str, device: str = "cuda") -> Model:
@@ -313,19 +314,24 @@ class Saver:
     """Copies state to CPU (inside the clock) and writes it in a background thread (overlaps training)."""
 
     def __init__(self):
-        self.thread = None
+        self.thread, self.error = None, None
 
     def wait(self) -> None:
         if self.thread is not None:
             self.thread.join()
+        if self.error is not None:
+            raise RuntimeError("snapshot write failed") from self.error
 
     def __call__(self, state: dict, path: str, background: bool = True) -> None:
         self.wait()
         state = torch.utils._pytree.tree_map(lambda t: t.detach().cpu() if isinstance(t, Tensor) else t, state)
 
         def write():
-            torch.save(state, path + ".tmp")
-            os.replace(path + ".tmp", path)
+            try:
+                torch.save(state, path + ".tmp")
+                os.replace(path + ".tmp", path)
+            except Exception as e:  # raised by the next wait()
+                self.error = e
 
         self.thread = threading.Thread(target=write) if background else None
         self.thread.start() if background else write()
@@ -370,6 +376,7 @@ def main() -> None:
     opt = Muon(raw.parameters(), lr=args.lr)
     start = 0
     if ck is not None:
+        assert ck["world"] == world, f"resume needs world size {ck['world']}: the data stream depends on it"
         raw.load_state_dict(ck["state_dict"])
         opt.load_state_dict(ck["optim"])
         start = ck["step"]
@@ -387,7 +394,7 @@ def main() -> None:
 
     def state(step: int, elapsed: float) -> dict:
         return {"config": raw.config, "state_dict": raw.state_dict(), "optim": opt.state_dict(), "step": step,
-                "args": vars(args), "time_s": None if ck is not None else round(elapsed, 2)}
+                "args": vars(args), "world": world, "time_s": None if ck is not None else round(elapsed, 2)}
 
     done = start
     for step in range(start, args.steps):
@@ -398,6 +405,7 @@ def main() -> None:
         micro = list(zip(*(t.split(args.micro_batch_size) for t in (X, y, d, seq_lens, train_sizes))))
         loss_sum = 0.0
         for i, (X, y, d, T, n) in enumerate(micro):
+            assert (T == T[0]).all() and (n == n[0]).all(), "a micro-batch must not span prior groups"
             T, n = T[0].item(), n[0].item()  # a micro-batch shares sequence length and train size
             X = X[:, :T, : d.max().item()].to(device, non_blocking=True)
             y = y[:, :T].to(device, non_blocking=True).long()
@@ -408,6 +416,8 @@ def main() -> None:
                     loss = F.cross_entropy(logits.flatten(0, 1).float(), y[:, n:].flatten()) / len(micro)
                 loss.backward()
             loss_sum += loss.item()
+        if not math.isfinite(loss_sum):
+            raise FloatingPointError(f"loss {loss_sum} at step {step + 1}")
         if args.clip > 0:
             nn.utils.clip_grad_norm_(raw.parameters(), args.clip)
         opt.step()

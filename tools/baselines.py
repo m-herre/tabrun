@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 
 class ClassPrior(torch.nn.Module):
-    def predict(self, X_train, y_train, X_test, cat_mask, n_classes):
+    def predict(self, X_train, y_train, X_test, col_types, n_classes):
         freq = np.bincount(y_train, minlength=n_classes) + 1e-3
         return torch.from_numpy(np.log(freq / freq.sum())).float().expand(len(X_test), -1)
 
@@ -27,9 +27,9 @@ class Fallback(torch.nn.Module):
         super().__init__()
         self.model, self.max_classes, self.prior = model, max_classes, ClassPrior()
 
-    def predict(self, X_train, y_train, X_test, cat_mask, n_classes):
+    def predict(self, X_train, y_train, X_test, col_types, n_classes):
         m = self.model if n_classes <= self.max_classes else self.prior
-        return m.predict(X_train, y_train, X_test, cat_mask, n_classes)
+        return m.predict(X_train, y_train, X_test, col_types, n_classes)
 
 
 def load_model(name: str, device: str = "cuda"):

@@ -17,13 +17,16 @@
    "n_test": 10000,
    "n_features": 111,
    "n_categorical": 6,
+   "n_date": 1,
    "n_train_orig": 140701,
    "n_test_orig": 19356,
    "n_features_orig": 111,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "temporal",
-   "sha256": "9d934e2d8781ed424d666ad258af83b6eb868255aeb36ee81451314fe7e7189a"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "022826591b5898d79f84b522eb241d4d782d8845d078eaabab0db8a8a21c8e28"
   },
   {
    "dataset": "amazon_employee_access-4417c4c952bc",
@@ -33,13 +36,16 @@
    "n_test": 10000,
    "n_features": 9,
    "n_categorical": 9,
+   "n_date": 0,
    "n_train_orig": 21846,
    "n_test_orig": 10923,
    "n_features_orig": 9,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "141ff4e996c557cd6e5a37c8841a8435ab4fe5d128ae0a18ca78f567a864c2be"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "f9e3bbe44bc035497cd7ac7f337bdee28904ab0503f25409e9d4aa9f5e6da431"
   },
   {
    "dataset": "amex_non_iid_1m-e2e64ee8b42e",
@@ -47,15 +53,20 @@
    "n_classes": 2,
    "n_train": 10000,
    "n_test": 10000,
-   "n_features": 190,
-   "n_categorical": 12,
+   "n_features": 189,
+   "n_categorical": 11,
+   "n_date": 1,
    "n_train_orig": 1000350,
    "n_test_orig": 249255,
    "n_features_orig": 190,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "grouped",
-   "sha256": "60adc2f7cb7ffd1a8cbc34f144e8868859f986beece4561e20554c9101b23fe7"
+   "group_cols_dropped": [
+    "customer_ID"
+   ],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "396c9ff313f2ee7e3a0a49729e0adf0ca3d65eb20b1a9fc2be46c8742c706044"
   },
   {
    "dataset": "anes_voting_2026-58a0e941922e",
@@ -65,13 +76,16 @@
    "n_test": 4954,
    "n_features": 318,
    "n_categorical": 291,
+   "n_date": 0,
    "n_train_orig": 43633,
    "n_test_orig": 4954,
    "n_features_orig": 318,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "temporal",
-   "sha256": "775ec675f54081df17fe5a4b0069ca7b90f1e9da04a040850cb54a245e2878be"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "263d96a74790cbde6c56991ebb7c75971d9af1495fa4af1e354faf08d40282cb"
   },
   {
    "dataset": "aps_failure-b63fc6330117",
@@ -81,13 +95,16 @@
    "n_test": 10000,
    "n_features": 169,
    "n_categorical": 0,
+   "n_date": 0,
    "n_train_orig": 50666,
    "n_test_orig": 25334,
    "n_features_orig": 170,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "d6efd1fbb2029f0b90a536f302bdfc3691b019877e4ef5d686ee269c74588c81"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "9d57e881a727eea9ac2d30926b25babac1d18666f9dd7bbc55479032ef94e87e"
   },
   {
    "dataset": "asp_potassco_classification-6cbac33e4d1f",
@@ -95,15 +112,20 @@
    "n_classes": 11,
    "n_train": 906,
    "n_test": 306,
-   "n_features": 135,
-   "n_categorical": 1,
+   "n_features": 134,
+   "n_categorical": 0,
+   "n_date": 0,
    "n_train_orig": 906,
    "n_test_orig": 306,
    "n_features_orig": 137,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "grouped",
-   "sha256": "f4dc4c4ad3c5a9e7d14b983c5ba3d528b0119074da9b95f413ffee42602683e6"
+   "group_cols_dropped": [
+    "task_id"
+   ],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "21718fbd1fe6829c3d0d5f3b824ba8a93a87f03f9786182974deb80ecfded5ae"
   },
   {
    "dataset": "audiology_diagnosis-90d4820bace0",
@@ -113,13 +135,16 @@
    "n_test": 67,
    "n_features": 61,
    "n_categorical": 61,
+   "n_date": 0,
    "n_train_orig": 132,
    "n_test_orig": 67,
    "n_features_orig": 68,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "3bd880e1f5570d35a7b6acbb41243bab307d49ec953c9b74390b544dca3ae738"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "e2581e8f4eda21b8f2b92aba66608d52f3c3962f233e18f381ca49a5eafb12e0"
   },
   {
    "dataset": "bad_customer_detection-7b2ea3462dce",
@@ -129,13 +154,16 @@
    "n_test": 575,
    "n_features": 13,
    "n_categorical": 8,
+   "n_date": 0,
    "n_train_orig": 1148,
    "n_test_orig": 575,
    "n_features_orig": 13,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "b437843edd21aa8eae7dab4693b7f335a9caf1753b2e1328d9158de2fadf74c5"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "e047c2580852df3c7b396097d7f11d22efbd7f4a6681fd41017ac666997afd6b"
   },
   {
    "dataset": "bank_customer_churn-b1fc11f3ea36",
@@ -145,13 +173,16 @@
    "n_test": 3334,
    "n_features": 10,
    "n_categorical": 4,
+   "n_date": 0,
    "n_train_orig": 6666,
    "n_test_orig": 3334,
    "n_features_orig": 10,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "a98cb30033357c343a4f69651cd05e22636d2e7365af1efbc89639a95c1a16bc"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "5654e355bc71cb5e8f3868af9ea3999a5d752ee7778eae6ffc69e9db19037dfe"
   },
   {
    "dataset": "bank_marketing-ba2b45409a51",
@@ -161,13 +192,16 @@
    "n_test": 10000,
    "n_features": 13,
    "n_categorical": 10,
+   "n_date": 0,
    "n_train_orig": 30140,
    "n_test_orig": 15071,
    "n_features_orig": 13,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "9090df876b4a4a4d11faa14024230bde56675388f8dd15c746ee7a137f719dfa"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "85e0e68baa282ccaf784bca8e72ba9848609f3d4f36993b77ca4fb4ea4d2343d"
   },
   {
    "dataset": "biogeographical_ancestry_prediction-a940a550ed40",
@@ -177,13 +211,16 @@
    "n_test": 212,
    "n_features": 104,
    "n_categorical": 104,
+   "n_date": 0,
    "n_train_orig": 423,
    "n_test_orig": 212,
    "n_features_orig": 104,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "8476a86c59ce1e3e04f7756558ddcb226aca6e4c6dbcbd8a5f904d8be31b1cf5"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "c588a8af2d8097b884650cbbfad775ed30ed3906fd7390852226149a5fcb75a5"
   },
   {
    "dataset": "biomechanical_orthopaedic_prediction-c744da7b0d83",
@@ -193,13 +230,16 @@
    "n_test": 104,
    "n_features": 6,
    "n_categorical": 0,
+   "n_date": 0,
    "n_train_orig": 206,
    "n_test_orig": 104,
    "n_features_orig": 6,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "89fdab69fc92ca20489704dd8a8b85c377efe6de47569a39ef6e1649422ac983"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "b69be05001c1f967e56a7206c5024be2b74a12e9a7eeb28257de6c9459b74f97"
   },
   {
    "dataset": "bioresponse-63f85b558d70",
@@ -209,13 +249,16 @@
    "n_test": 1251,
    "n_features": 500,
    "n_categorical": 0,
+   "n_date": 0,
    "n_train_orig": 2500,
    "n_test_orig": 1251,
    "n_features_orig": 1776,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "4bd280ea6b8fef4bcd452d371779d7c3e07cba4db8fc42b4d475d05197738923"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "78bcd795747320e696358c1669d18a9246bdb1054717ba4b5d9a8473b56d1ec9"
   },
   {
    "dataset": "blood_transfusion-c0b8fbb104f3",
@@ -225,13 +268,16 @@
    "n_test": 250,
    "n_features": 4,
    "n_categorical": 0,
+   "n_date": 0,
    "n_train_orig": 498,
    "n_test_orig": 250,
    "n_features_orig": 4,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "e1c07469fe0cfc057e79c98b7b978b70b3ee6acfcb8bbf4f6a9a416b3d901374"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "abee0f49c96a5bf414ac3eb187898d791bb087408602a1259dda5844e5752252"
   },
   {
    "dataset": "cardiotocography-172ef52f9a1b",
@@ -239,15 +285,20 @@
    "n_classes": 3,
    "n_train": 1254,
    "n_test": 872,
-   "n_features": 22,
-   "n_categorical": 1,
+   "n_features": 21,
+   "n_categorical": 0,
+   "n_date": 0,
    "n_train_orig": 1254,
    "n_test_orig": 872,
    "n_features_orig": 23,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "grouped",
-   "sha256": "7f7440906033492f1558917867c81c9552fb1c614cb311bf0ee3ccaced8e4b8f"
+   "group_cols_dropped": [
+    "patient_id"
+   ],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "0aaf59a3642ec4bd26bddf824dc5cbfbbb3b660eda2767ba79647443827f6500"
   },
   {
    "dataset": "churn-4ae7db677764",
@@ -257,13 +308,16 @@
    "n_test": 1667,
    "n_features": 19,
    "n_categorical": 4,
+   "n_date": 0,
    "n_train_orig": 3333,
    "n_test_orig": 1667,
    "n_features_orig": 19,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "aea6eea252de03506042b5aa85604f07a080c354ce5c1e56de1043bdfdba912c"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "a15a383ded53e009f59fb73164019c26e6ff24231d815aab63f0445f3b004693"
   },
   {
    "dataset": "clock_protein_toxicity-f1eed69eb784",
@@ -273,13 +327,16 @@
    "n_test": 57,
    "n_features": 500,
    "n_categorical": 0,
+   "n_date": 0,
    "n_train_orig": 114,
    "n_test_orig": 57,
    "n_features_orig": 1117,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "83225373235bdaa000235af5c248d3bb89cb75978a0e0e2b8d11e609e87644f6"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "e65f50a9923e8e162670cf8dd8c90cd3731ef1b99d64dd4153876565d0f91c0c"
   },
   {
    "dataset": "coil_2000-d498c6d7849f",
@@ -289,13 +346,16 @@
    "n_test": 3274,
    "n_features": 85,
    "n_categorical": 5,
+   "n_date": 0,
    "n_train_orig": 6548,
    "n_test_orig": 3274,
    "n_features_orig": 85,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "3d386b3966fcaff77dc8bbe7ebed38c2e9bb17c067f73613bbb3acd8993e0ccc"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "2ed2a042f9433b51c60877a85def2f920c115ab0ac82eb4f1cdcae042291e7c1"
   },
   {
    "dataset": "consumer_complaints_1m-853af219eb5a",
@@ -305,13 +365,16 @@
    "n_test": 10000,
    "n_features": 10,
    "n_categorical": 9,
+   "n_date": 1,
    "n_train_orig": 1000000,
    "n_test_orig": 226140,
    "n_features_orig": 12,
    "n_text_dropped": 2,
    "n_text_meta": 3,
    "task_type": "temporal",
-   "sha256": "4231fb1d23267d959bc3557244509dacbe6f2537621544485974d2d85974a137"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "97e22a9b688753904f474dfe8f0094f7669d713d68c053fee61c8de592a471f1"
   },
   {
    "dataset": "covertype-1ed1c3d23864",
@@ -319,15 +382,20 @@
    "n_classes": 3,
    "n_train": 10000,
    "n_test": 10000,
-   "n_features": 14,
-   "n_categorical": 4,
+   "n_features": 13,
+   "n_categorical": 3,
+   "n_date": 0,
    "n_train_orig": 286899,
    "n_test_orig": 225726,
    "n_features_orig": 14,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "grouped",
-   "sha256": "6b2c69527a71405c35c10c76431233c61a4825612b28effc37fbb4aa5bc97fe8"
+   "group_cols_dropped": [
+    "Wilderness_Area"
+   ],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "c23a93d1af65cd18e2937dd43b19f9ddb10fd5aa4acf93697b00fdfbd31ffc89"
   },
   {
    "dataset": "credit_approval-a37d9105992b",
@@ -337,13 +405,16 @@
    "n_test": 230,
    "n_features": 15,
    "n_categorical": 9,
+   "n_date": 0,
    "n_train_orig": 460,
    "n_test_orig": 230,
    "n_features_orig": 15,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "aa9da8780455f2a978d7d500d830a3ee595c404faa59184ea8c8bb73ce61e441"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "d14bbea271050d9f9f87e653009e8c6775b21f565305ae63278c8542d87b2405"
   },
   {
    "dataset": "credit_card_clients_default-9470ea90c86d",
@@ -353,13 +424,16 @@
    "n_test": 10000,
    "n_features": 23,
    "n_categorical": 3,
+   "n_date": 0,
    "n_train_orig": 20000,
    "n_test_orig": 10000,
    "n_features_orig": 23,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "f6848f5a2ac901ae3c46063a07c05ddbf333d493a1e807c31d6f346572302eff"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "5e0909131705c9aecb234c6577c4bbca8b7d7ddc864090111dce7f26f4f90b28"
   },
   {
    "dataset": "credit_g-6ced9fa4ef3f",
@@ -369,13 +443,16 @@
    "n_test": 334,
    "n_features": 20,
    "n_categorical": 13,
+   "n_date": 0,
    "n_train_orig": 666,
    "n_test_orig": 334,
    "n_features_orig": 20,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "0cee23c6ddcfbc383fec037ab53d4e07f8c798735accb2f18b277bf7490a7c94"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "dbe406e459036d5a1f2eb1f1a7f0790b3e9bb106b92f104802febd7bed5bdd7f"
   },
   {
    "dataset": "customer_satisfaction_in_airline-717af216790d",
@@ -385,13 +462,16 @@
    "n_test": 10000,
    "n_features": 21,
    "n_categorical": 17,
+   "n_date": 0,
    "n_train_orig": 86586,
    "n_test_orig": 43294,
    "n_features_orig": 21,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "3e8f6ab1665ac02b597f39da76b58cc93688cc89c51fe22602cd31bf84241688"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "40a0869f782e39dfd3f89724db4b0182b5e8e4bb44c3be786d07c5d7700cdec2"
   },
   {
    "dataset": "dementia_prediction-d8ce15bd8d63",
@@ -399,15 +479,20 @@
    "n_classes": 3,
    "n_train": 250,
    "n_test": 120,
-   "n_features": 9,
-   "n_categorical": 2,
+   "n_features": 8,
+   "n_categorical": 1,
+   "n_date": 0,
    "n_train_orig": 250,
    "n_test_orig": 120,
    "n_features_orig": 9,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "grouped",
-   "sha256": "417e3685c54ef9c68a898120b2fb2fb85dcf4c62c1425409cc8188ce086f8520"
+   "group_cols_dropped": [
+    "Subject ID"
+   ],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "f13c6167cb41e1f89d75664ec5c2691ba51bb34f32ea9462a97e373a34ce043c"
   },
   {
    "dataset": "diabetes_130_us-a06cb03600f0",
@@ -417,13 +502,16 @@
    "n_test": 10000,
    "n_features": 41,
    "n_categorical": 33,
+   "n_date": 0,
    "n_train_orig": 47678,
    "n_test_orig": 23840,
    "n_features_orig": 44,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "d887116cb363c99a16f2418c28f80dfea5dc2cf398063b8edabff67ef2e9ec6f"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "28dc14d3b715a0bc82f5960dbeaf708d9ce366a601c18b32ba88ec2355746e6b"
   },
   {
    "dataset": "drug_induced_autoimmunity_prediction-752f934a6ee0",
@@ -433,13 +521,16 @@
    "n_test": 199,
    "n_features": 173,
    "n_categorical": 1,
+   "n_date": 0,
    "n_train_orig": 398,
    "n_test_orig": 199,
    "n_features_orig": 177,
    "n_text_dropped": 0,
    "n_text_meta": 1,
    "task_type": "random",
-   "sha256": "5e9cc81313bc134b47aeb109907121bcb7aae7d859a078d5a6f010b31fe7a45e"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "0895a9a7161946b6ed9b1baa798442b51659a86135b865837170de87d9b4648f"
   },
   {
    "dataset": "early_stage_diabetes_risk_prediction-51d4ebef5816",
@@ -449,13 +540,16 @@
    "n_test": 84,
    "n_features": 16,
    "n_categorical": 15,
+   "n_date": 0,
    "n_train_orig": 167,
    "n_test_orig": 84,
    "n_features_orig": 16,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "8bf3b6a5f07ab96dcb2937b3ecb80f00ed51adb64864339119db0ad8e58b6c34"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "875c9f2fe3ac5e6933820342de99d811c634fea89fbdaeaa30e91f85e9f2232c"
   },
   {
    "dataset": "ecoli_proteins-88ead48fb030",
@@ -465,13 +559,16 @@
    "n_test": 109,
    "n_features": 6,
    "n_categorical": 1,
+   "n_date": 0,
    "n_train_orig": 218,
    "n_test_orig": 109,
    "n_features_orig": 6,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "78b35a1bdb36398eb454617ff36edb959efae800d92f8c0ab32c65a3f496595f"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "e29046397629c4f446fdc5541af2f7b543539e8828c659727f2a5006dccd73fe"
   },
   {
    "dataset": "ecommerce_shipping-db33e797abb9",
@@ -481,13 +578,16 @@
    "n_test": 3667,
    "n_features": 10,
    "n_categorical": 4,
+   "n_date": 0,
    "n_train_orig": 7332,
    "n_test_orig": 3667,
    "n_features_orig": 10,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "6f41c78cd4248d919c5f6096a024e1eec6b0d525c69d9c8b8a5730144ca2e24d"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "e1b6dc3f29035525b3c6ab89282efdfbf0e7372428533cd8584b2984e0a279c6"
   },
   {
    "dataset": "emscad-1790bb44ad91",
@@ -497,13 +597,16 @@
    "n_test": 5820,
    "n_features": 11,
    "n_categorical": 10,
+   "n_date": 0,
    "n_train_orig": 11640,
    "n_test_orig": 5820,
    "n_features_orig": 17,
    "n_text_dropped": 6,
    "n_text_meta": 8,
    "task_type": "random",
-   "sha256": "d55ecc4aac859cd28cb8268291487c8a9e802e185d963f8eabe07e864cf87fd9"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "2f60dc6a644e7a924d7d409d3be1e7295be3de503e12630b3b3c92908eb9866a"
   },
   {
    "dataset": "eryhemato_squamous_disease-a64cf6ea937e",
@@ -513,13 +616,16 @@
    "n_test": 122,
    "n_features": 34,
    "n_categorical": 33,
+   "n_date": 0,
    "n_train_orig": 244,
    "n_test_orig": 122,
    "n_features_orig": 34,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "648c3e65b125fc847b75c2c94e1421abd9227eefdce91f7f2c93b196e79b4cef"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "1279c5c843a8a036eff1fe3be1ff59efbb03cda6fc6633c3aa66232ff198fecd"
   },
   {
    "dataset": "fitness_club-95daf6614f7a",
@@ -529,13 +635,16 @@
    "n_test": 500,
    "n_features": 6,
    "n_categorical": 3,
+   "n_date": 0,
    "n_train_orig": 1000,
    "n_test_orig": 500,
    "n_features_orig": 6,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "b60cb266b862fafb13ad485be9da7b21ee776f9bb5d269597232bebee2c2b430"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "78361cf666b199a2ad82e914118ba3c92c1086f32273b8528f63af9eaacaa97f"
   },
   {
    "dataset": "forensic_glass_identification-e304196b0ccc",
@@ -545,13 +654,16 @@
    "n_test": 72,
    "n_features": 9,
    "n_categorical": 0,
+   "n_date": 0,
    "n_train_orig": 142,
    "n_test_orig": 72,
    "n_features_orig": 9,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "68ad28ff5f4cabd36cbd76c6f016b984486f5302dae308d5855ea75a9de134cf"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "cb7b256eb838cf1d5620a1ecb596dd8e3f8f7d5e489d5df0b63e1b2b04b3b558"
   },
   {
    "dataset": "gallstone_disease-63982cfe3e7c",
@@ -561,13 +673,16 @@
    "n_test": 107,
    "n_features": 38,
    "n_categorical": 6,
+   "n_date": 0,
    "n_train_orig": 212,
    "n_test_orig": 107,
    "n_features_orig": 38,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "9731dc603f506c7fc0c36fef7bfe16a3e34d1198ec14518cc501ca2cba2c76d1"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "621a70f0284b08792ee0d430b1ac54d38cc00bad3990a47c791850e2b5b1fea0"
   },
   {
    "dataset": "ghanas_indigenous_intel-ecbbda50d44e",
@@ -577,13 +692,16 @@
    "n_test": 995,
    "n_features": 10,
    "n_categorical": 6,
+   "n_date": 1,
    "n_train_orig": 9933,
    "n_test_orig": 995,
    "n_features_orig": 10,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "temporal",
-   "sha256": "775d1d9121def849ae0013b10dc7e19e7ca6546b568d67d00af002d9cef89cb2"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "47b00f2700590e50f3d68bbde452f2f3396a95a2467515e892876e9ffb2be27f"
   },
   {
    "dataset": "give_me_some_credit-51f4a5f15bd6",
@@ -593,13 +711,16 @@
    "n_test": 10000,
    "n_features": 10,
    "n_categorical": 1,
+   "n_date": 0,
    "n_train_orig": 100000,
    "n_test_orig": 50000,
    "n_features_orig": 10,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "2cf889ee051d2bd94bf7c43ce36517a7965127a69cea0950fd84c5ebb4935314"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "44b6c181729c4a71c9e54adfd83de4a2f343de413351443eaf8998dac468c02d"
   },
   {
    "dataset": "hazelnut_spread_contaminant_detection-2e831ed5986d",
@@ -609,13 +730,16 @@
    "n_test": 800,
    "n_features": 30,
    "n_categorical": 0,
+   "n_date": 0,
    "n_train_orig": 1600,
    "n_test_orig": 800,
    "n_features_orig": 30,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "e00f8c508bb4a61ab1bb6f05c55201fd483b2ea347980f1e75123903493a756d"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "37c4be6c9eaf1a9d50fd2bdc0039c6163825e35d29d7fbbe3fdb3ec340d93abd"
   },
   {
    "dataset": "heart_disease_cleveland-1e633334e0ef",
@@ -625,13 +749,16 @@
    "n_test": 101,
    "n_features": 13,
    "n_categorical": 7,
+   "n_date": 0,
    "n_train_orig": 202,
    "n_test_orig": 101,
    "n_features_orig": 13,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "0465c30e7580ee2ec380e2c82fbed036e5cb68fa985d1d56a287d0e2d05389e8"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "8f4c927ff075194e9951ea2f516ce42c35b86b62f05f364791308235000ee6c0"
   },
   {
    "dataset": "heart_disease_hungary-f5ca5cfb8352",
@@ -641,13 +768,16 @@
    "n_test": 98,
    "n_features": 12,
    "n_categorical": 7,
+   "n_date": 0,
    "n_train_orig": 196,
    "n_test_orig": 98,
    "n_features_orig": 13,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "045f3451249a278723d7e95000d8357d26545640267e2ed85dfc716482402a47"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "d696b4146244d1a83b60aff7b2c185955069e662386992d01b3379f1ab89088c"
   },
   {
    "dataset": "heart_disease_va_long_beach-062b5d1dcb90",
@@ -657,13 +787,16 @@
    "n_test": 67,
    "n_features": 12,
    "n_categorical": 7,
+   "n_date": 0,
    "n_train_orig": 133,
    "n_test_orig": 67,
    "n_features_orig": 13,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "d7ca2c5bc303593174ce788241b423f2612ce3293f9df3f99c6a38c5b78b260a"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "5b75a7b4867f23bf474d00b49afa7558b7ee319d4488114353eda77fe747aaf6"
   },
   {
    "dataset": "heart_failure_followup_survival-25d12c8bf5bb",
@@ -673,13 +806,16 @@
    "n_test": 100,
    "n_features": 12,
    "n_categorical": 5,
+   "n_date": 0,
    "n_train_orig": 199,
    "n_test_orig": 100,
    "n_features_orig": 12,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "a04ff60fd72f39f369bfea6aeb8e238da6624dd62e782ae22d2e8372493841df"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "67e8c6784ee62e7e849e9e6298a8dae70574fbd652e6d31562838a84ca232e6e"
   },
   {
    "dataset": "heloc-d2ac12c6b994",
@@ -689,13 +825,16 @@
    "n_test": 3487,
    "n_features": 23,
    "n_categorical": 0,
+   "n_date": 0,
    "n_train_orig": 6972,
    "n_test_orig": 3487,
    "n_features_orig": 23,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "aedff8c607fe38adf23b996dbaea321e240368a83208b24b5ad9576a07251473"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "6c7966117a3a16ee6b31a76c4cca99a915a94d63a1144d7e41356d85fa3329ca"
   },
   {
    "dataset": "hepatitis_c_prediction-d17a9e02b43b",
@@ -705,13 +844,16 @@
    "n_test": 203,
    "n_features": 12,
    "n_categorical": 1,
+   "n_date": 0,
    "n_train_orig": 405,
    "n_test_orig": 203,
    "n_features_orig": 12,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "738496ed070ab5a283b84b173590059930dbd0a33cd0e43fc04dbb1b8bfb3913"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "397b8148b3ffeadbcd5f5836bfb0e769a8f19f39b78ad829f84d792d9e14dfc6"
   },
   {
    "dataset": "hepatitis_survival_prediction-d1673748bbbe",
@@ -721,13 +863,16 @@
    "n_test": 52,
    "n_features": 19,
    "n_categorical": 13,
+   "n_date": 0,
    "n_train_orig": 103,
    "n_test_orig": 52,
    "n_features_orig": 19,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "c2cd117a8f54017d808910c14faa6d8ddff0e1bf33ed856e55da252872a82edf"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "9aec04f5e8b02af7ba69ae9dcfd1b24b5c7a3495f2d29754ad103fb60055f6bf"
   },
   {
    "dataset": "hiva_agnostic-c4b35582c204",
@@ -737,13 +882,16 @@
    "n_test": 1282,
    "n_features": 500,
    "n_categorical": 500,
+   "n_date": 0,
    "n_train_orig": 2563,
    "n_test_orig": 1282,
    "n_features_orig": 1518,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "4e929aa757530ebf2ec1b8be60bc972cdbfc7841378ea0b156c7bb569a2aa43e"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "c1181d3803ec01e203e842e3e7595a48374f6ca992f680cc573827e5df28eb85"
   },
   {
    "dataset": "home_credit_default_risk-1b1ae7eb0542",
@@ -753,13 +901,16 @@
    "n_test": 10000,
    "n_features": 500,
    "n_categorical": 22,
+   "n_date": 0,
    "n_train_orig": 205004,
    "n_test_orig": 102503,
    "n_features_orig": 504,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "1910d751b62cbf7bf114b3d68f5eb8bfa4621d7e5135214b1e1c7c969a012716"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "33ac6c38ce4398f6032c408a53cf41e44bfbc1c086874e887ff9bba9f49fcc45"
   },
   {
    "dataset": "home_credit_default_stability_1m-e56e2cf55fa2",
@@ -769,13 +920,16 @@
    "n_test": 10000,
    "n_features": 500,
    "n_categorical": 64,
+   "n_date": 1,
    "n_train_orig": 1000000,
    "n_test_orig": 224927,
    "n_features_orig": 711,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "temporal",
-   "sha256": "b650c4ce4b9610526930ecaa19794b8f7f41ae2f8e030a9e4884c472f2613803"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "85dcaf70533d0ac17416e74196013ad8763378471b6bbf498f2189a847e3ff80"
   },
   {
    "dataset": "homeq_default_prediction-6da1464558b9",
@@ -785,13 +939,16 @@
    "n_test": 1903,
    "n_features": 12,
    "n_categorical": 2,
+   "n_date": 0,
    "n_train_orig": 3805,
    "n_test_orig": 1903,
    "n_features_orig": 12,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "0c0e92a45406dc10a874260497d51c0328d33a6ade82a22f295e7fc29d7cdb84"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "78952273990ef61418bbedce17d283ecf5eb4e1255e457690da2c9e9d8961c3c"
   },
   {
    "dataset": "homesite_quote_conversion-f57214c4e0ab",
@@ -801,13 +958,16 @@
    "n_test": 10000,
    "n_features": 280,
    "n_categorical": 26,
+   "n_date": 1,
    "n_train_orig": 173835,
    "n_test_orig": 86918,
    "n_features_orig": 295,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "6f773fcffb4636e6461925d53c610b92480d4928d26649ca79e1f45f85fb8cc0"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "fc0db5b648680e82271296c57cfa58590ca4cbfcb0df0177de0da2f96c7d9850"
   },
   {
    "dataset": "horse_colic_survival-e1beb13d0b4e",
@@ -817,13 +977,16 @@
    "n_test": 115,
    "n_features": 20,
    "n_categorical": 12,
+   "n_date": 0,
    "n_train_orig": 229,
    "n_test_orig": 115,
    "n_features_orig": 20,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "d9a4597df5d595f472abfac36abb9da1ff2c8f802fd71e3b6b9e1bd21c6d3f0b"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "90fd1a2a468b95ea8a30863d0f8332e7d9c6919ac5281621ff5db8fa2176f83e"
   },
   {
    "dataset": "hotel_booking_demand-9541da6f5a2b",
@@ -833,13 +996,16 @@
    "n_test": 6390,
    "n_features": 31,
    "n_categorical": 12,
+   "n_date": 2,
    "n_train_orig": 63372,
    "n_test_orig": 6390,
    "n_features_orig": 31,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "temporal",
-   "sha256": "1283ea0648e05873a25148f37bffeb5817dfa8181a797d4e700a8a8890670483"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "f23fee5ba2d0a13fcb0319d97fd5ace7c92281cb4e59b3b210de0b2abc152d95"
   },
   {
    "dataset": "hr_analytics-9f0cb22a2cd4",
@@ -849,13 +1015,16 @@
    "n_test": 6386,
    "n_features": 12,
    "n_categorical": 10,
+   "n_date": 0,
    "n_train_orig": 12772,
    "n_test_orig": 6386,
    "n_features_orig": 12,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "6da02a6107d28e7242b2d159cbd7451ea72069e57be68ff81769624125646f7e"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "2654ecdaacd72b4958106d0f268858d395311ae554894e19028daa14e7e3e49a"
   },
   {
    "dataset": "ieee_fraud_detection-5e0af5cbbb73",
@@ -865,13 +1034,16 @@
    "n_test": 10000,
    "n_features": 431,
    "n_categorical": 49,
+   "n_date": 1,
    "n_train_orig": 417559,
    "n_test_orig": 89326,
    "n_features_orig": 435,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "temporal",
-   "sha256": "3425ced42792c6084c555a00b9fde3bbdb3771ee7cbe055e9635e331e2e6a481"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "4146d2b35afe8c0bbec7765beb780508ab05727519bee5df117fad1e0d89b7b8"
   },
   {
    "dataset": "in_vehicle_coupon_recommendation-102e68b480bd",
@@ -881,13 +1053,16 @@
    "n_test": 4228,
    "n_features": 24,
    "n_categorical": 22,
+   "n_date": 0,
    "n_train_orig": 8456,
    "n_test_orig": 4228,
    "n_features_orig": 24,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "de8ad93b4a36bf3799b05e5114e447a16116293c1532709f1213703142549fe2"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "ea0545e20ffdefac9b1d4faa98748435eb6c8f480207c391b0b91c2724bd69dd"
   },
   {
    "dataset": "indian_liver_patient_dataset-0216cd985bcf",
@@ -897,13 +1072,16 @@
    "n_test": 195,
    "n_features": 10,
    "n_categorical": 1,
+   "n_date": 0,
    "n_train_orig": 388,
    "n_test_orig": 195,
    "n_features_orig": 10,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "a9bdbd29c22f7e70aaf7193e7f3e95a11afb43ac24a0dcb23e9d09fc76b260fb"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "8e5b7b4d412f8fcf0d1c36b1bdf991efdc8b6b33c3e1bca3cf3837096296cca0"
   },
   {
    "dataset": "iranian_churn-87d6fa636729",
@@ -913,13 +1091,16 @@
    "n_test": 950,
    "n_features": 13,
    "n_categorical": 3,
+   "n_date": 0,
    "n_train_orig": 1900,
    "n_test_orig": 950,
    "n_features_orig": 13,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "b3a397e562b10e8c8ec5b0917de4e78e6c217c1249af9775a8b046416add7adf"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "e03fef8aa78e1264e4299dfa7bf9190fd8d8c64d66243a2bc0ecd6f0486897f5"
   },
   {
    "dataset": "jm1-c8cfe392b650",
@@ -929,13 +1110,16 @@
    "n_test": 3629,
    "n_features": 21,
    "n_categorical": 0,
+   "n_date": 0,
    "n_train_orig": 7256,
    "n_test_orig": 3629,
    "n_features_orig": 21,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "e1a49a89cff4e57b3e073398c0611c184b2c93f55c355cc184e78d037905cc8e"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "dec8959a41db42cf83a3bb1f587ffc9ea20e5c264976c55a03ac58c5085b734d"
   },
   {
    "dataset": "kdd_cup_09_appetency-72d0143e7c3d",
@@ -945,13 +1129,16 @@
    "n_test": 10000,
    "n_features": 203,
    "n_categorical": 33,
+   "n_date": 0,
    "n_train_orig": 33333,
    "n_test_orig": 16667,
    "n_features_orig": 212,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "99355e1dcf16a21613e04c20b0cf503d557d77fbd5313ddc30c29a8f2095613e"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "965c5eea41f6ac9a175cc22abef6508bd96a1e724474bc1efba83432ce404a66"
   },
   {
    "dataset": "kick-57821d387256",
@@ -961,13 +1148,16 @@
    "n_test": 4701,
    "n_features": 31,
    "n_categorical": 16,
+   "n_date": 1,
    "n_train_orig": 68012,
    "n_test_orig": 4701,
    "n_features_orig": 32,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "temporal",
-   "sha256": "55fe07c8bc3ac6b5a50638770253ad77932a4c2a6bbdc5365a2db0627a7e9a50"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "b1d92830674daa1ecbf670d269e29969b43162c0fda68b2dbc7ffd7e33b5c291"
   },
   {
    "dataset": "kickstarter-fc5123d788a6",
@@ -977,13 +1167,16 @@
    "n_test": 10000,
    "n_features": 12,
    "n_categorical": 8,
+   "n_date": 3,
    "n_train_orig": 131836,
    "n_test_orig": 13056,
    "n_features_orig": 15,
    "n_text_dropped": 3,
    "n_text_meta": 5,
    "task_type": "temporal",
-   "sha256": "d0eea8c593b1d31121ee5ed96d467e14c30589430fbbef768ace6b86b85560a7"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "aad63e2973afeee974fd66d3eea6207158bacac0dbc01a6d0a7bb9df7afa7cb6"
   },
   {
    "dataset": "labour_inspection_compliance-17b501f52bd1",
@@ -993,13 +1186,16 @@
    "n_test": 10000,
    "n_features": 348,
    "n_categorical": 6,
+   "n_date": 0,
    "n_train_orig": 42422,
    "n_test_orig": 21212,
    "n_features_orig": 376,
    "n_text_dropped": 3,
    "n_text_meta": 4,
    "task_type": "random",
-   "sha256": "4377945939058f78082bbf54f316f8ba6fede2328ab1cf1ff0cb7efafd84a4b7"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "17a88f87397d3e7f983357959cbbe84196a4b1625355a693ecff3c81b4d6ec66"
   },
   {
    "dataset": "lending_club_1m-f6bf13e264e4",
@@ -1009,13 +1205,16 @@
    "n_test": 10000,
    "n_features": 80,
    "n_categorical": 8,
+   "n_date": 2,
    "n_train_orig": 814751,
    "n_test_orig": 250000,
    "n_features_orig": 96,
    "n_text_dropped": 1,
    "n_text_meta": 5,
    "task_type": "temporal",
-   "sha256": "f6ef5b83a346764c218d813a68decb4464e412d713103956106eea51bd96bd29"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "187f47023e3f25a352b480e4e47d03f2bdebf24205a2c39447c4202eae5b1dd8"
   },
   {
    "dataset": "ljubljana_breast_cancer-28c8b88c6b23",
@@ -1025,13 +1224,16 @@
    "n_test": 96,
    "n_features": 9,
    "n_categorical": 5,
+   "n_date": 0,
    "n_train_orig": 190,
    "n_test_orig": 96,
    "n_features_orig": 9,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "e56a5cfe9033ffd617bf9728eaf78a726e053a5f61edb2ef1a6310c6b21296ae"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "e4a024ce239dde6d4779a5cd47d71c7e33b350697c3d4dc3dadb637817c50205"
   },
   {
    "dataset": "ljubljana_primary_tumor-b1acf2d83b0d",
@@ -1041,13 +1243,16 @@
    "n_test": 101,
    "n_features": 17,
    "n_categorical": 17,
+   "n_date": 0,
    "n_train_orig": 201,
    "n_test_orig": 101,
    "n_features_orig": 17,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "734d97d1a4f77d1699ed04c111ffb83768acd0a639f791d98bb99e0847d9227c"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "73dda2830f0452e754a8911b96101a3339091435a46e75bcbe89a985e95e33da"
   },
   {
    "dataset": "lung_cancer-48c9b1f8934d",
@@ -1057,13 +1262,16 @@
    "n_test": 66,
    "n_features": 500,
    "n_categorical": 0,
+   "n_date": 0,
    "n_train_orig": 131,
    "n_test_orig": 66,
    "n_features_orig": 12600,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "be55e603e225a2c3822988e59475ac1b45366e27823e2801a4bc99586aea623a"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "4b277ec75e20e2228c91336e90da4a6761d1b8b951f06c274bea20ceba0f0ea2"
   },
   {
    "dataset": "lung_cancer_epithelial_genexp-ff6233558b2e",
@@ -1073,13 +1281,16 @@
    "n_test": 63,
    "n_features": 500,
    "n_categorical": 0,
+   "n_date": 0,
    "n_train_orig": 124,
    "n_test_orig": 63,
    "n_features_orig": 22215,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "185843c1a0081b74d79c879f497f08bc04b98eae111472e14a32f04631f912ef"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "d81f4fc75fab27d4989f90d6d8075890def2dd641514ad07c2f99ed709e6a2b5"
   },
   {
    "dataset": "marketing_campaign-45b76b0f0de6",
@@ -1089,13 +1300,16 @@
    "n_test": 747,
    "n_features": 25,
    "n_categorical": 7,
+   "n_date": 1,
    "n_train_orig": 1493,
    "n_test_orig": 747,
    "n_features_orig": 25,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "4de33a80ca81c70f6917c5e0345bc3c3598663b130d71e8ff7413a210f8a5737"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "7866f7ed0ed177dfe3b688854478a09c3e9340757ba93f4c5de9bfa4f9e8f63f"
   },
   {
    "dataset": "maternal_health_risk-002da4815804",
@@ -1105,13 +1319,16 @@
    "n_test": 338,
    "n_features": 6,
    "n_categorical": 0,
+   "n_date": 0,
    "n_train_orig": 676,
    "n_test_orig": 338,
    "n_features_orig": 6,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "049850c054187fcee60d23631b00f6369a0a258544a66159190b135d3241b3d0"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "8cf1f0678fc0cd631165c69196db979c6c74ebdf17785946c6e9fe8515794808"
   },
   {
    "dataset": "mic-ba10980b94f8",
@@ -1121,13 +1338,16 @@
    "n_test": 567,
    "n_features": 111,
    "n_categorical": 94,
+   "n_date": 0,
    "n_train_orig": 1132,
    "n_test_orig": 567,
    "n_features_orig": 111,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "bccdeb3e3b05961658a08a9ef463612122fad6576d9e71df70b305191c3a68de"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "0fe84b1004af83983ed704846095f74735a2c5f54c5cae17045bc825e9a3fdf4"
   },
   {
    "dataset": "mice_protein_trisomy_discriminant-14c7a0eb99a0",
@@ -1135,15 +1355,20 @@
    "n_classes": 8,
    "n_train": 720,
    "n_test": 360,
-   "n_features": 77,
-   "n_categorical": 1,
+   "n_features": 76,
+   "n_categorical": 0,
+   "n_date": 0,
    "n_train_orig": 720,
    "n_test_orig": 360,
    "n_features_orig": 77,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "grouped",
-   "sha256": "11ab28d3fc0bc6eea86d730ab6314ee069a08698bb82befd5d4a38affdd47f8b"
+   "group_cols_dropped": [
+    "MouseID"
+   ],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "5d12eeb7af1923e8efeb9a3b0329eec53d446cc5a27cc174b862d040d62a2294"
   },
   {
    "dataset": "micro_mass-5deb16d4fa0e",
@@ -1153,13 +1378,18 @@
    "n_test": 191,
    "n_features": 500,
    "n_categorical": 0,
+   "n_date": 0,
    "n_train_orig": 380,
    "n_test_orig": 191,
    "n_features_orig": 1083,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "grouped",
-   "sha256": "89cff3da986b739892f917d8392b0b239f1ff1c54a23117c2b8c279c0ed04147"
+   "group_cols_dropped": [
+    "Strain"
+   ],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "48e0f6c0085e1ed03c3096fdb7b00b895d368cef0abf004b4f1f3b63b41388d4"
   },
   {
    "dataset": "musk-16dca0dbddf5",
@@ -1167,15 +1397,20 @@
    "n_classes": 2,
    "n_train": 4672,
    "n_test": 1926,
-   "n_features": 167,
-   "n_categorical": 1,
+   "n_features": 166,
+   "n_categorical": 0,
+   "n_date": 0,
    "n_train_orig": 4672,
    "n_test_orig": 1926,
    "n_features_orig": 167,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "grouped",
-   "sha256": "4819b891f59a7c9fbe5c48a920700cac727a078829ae0f6a18200a97914dc731"
+   "group_cols_dropped": [
+    "molecule_name"
+   ],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "f0ce5af31cb28f44f27b0c74ad55f68da37a9bf8e14c720dbed4d63825e3bb96"
   },
   {
    "dataset": "naticusdroid_android_permissions_dataset-c7f072cebb01",
@@ -1185,13 +1420,16 @@
    "n_test": 2497,
    "n_features": 85,
    "n_categorical": 85,
+   "n_date": 0,
    "n_train_orig": 4994,
    "n_test_orig": 2497,
    "n_features_orig": 85,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "eff6d2edc71be4f7d0bb343c867715bcf831acd881d3243ea344e77912201c7d"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "56a79c043c9594cb837d5700339365a54511c233c7cbb2a64b95a263d841a8be"
   },
   {
    "dataset": "online_shoppers_purchasing_intention_dat-7c9d5262e1c0",
@@ -1201,13 +1439,16 @@
    "n_test": 4110,
    "n_features": 17,
    "n_categorical": 7,
+   "n_date": 0,
    "n_train_orig": 8220,
    "n_test_orig": 4110,
    "n_features_orig": 17,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "1634159549fb6e885adad6f5ed59c9342e39acab9065fa6b445f4c40375ed619"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "601c931691010b0389890adc68ea610927503c0fd419cac05f9846213c42e2b4"
   },
   {
    "dataset": "otto_group_product_classification_challe-08decc7aebcb",
@@ -1217,13 +1458,16 @@
    "n_test": 10000,
    "n_features": 93,
    "n_categorical": 0,
+   "n_date": 0,
    "n_train_orig": 41252,
    "n_test_orig": 20626,
    "n_features_orig": 93,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "4fe51c4d293f4bba53973263f9dd100f4b1b976b632fc1f2699b3380c2848298"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "2ce972c26abf9ea6a87c0c3975ab7e1301a5cf0e3393151c9b30ba39e4546a8a"
   },
   {
    "dataset": "pancreatic_cancer_mouse_detection-bebbbfb72cb4",
@@ -1233,13 +1477,18 @@
    "n_test": 66,
    "n_features": 500,
    "n_categorical": 0,
+   "n_date": 0,
    "n_train_orig": 115,
    "n_test_orig": 66,
    "n_features_orig": 6772,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "grouped",
-   "sha256": "079354c594048f592ea10e6aad568743cce8c1c92392ea96bb7165e9f216f0ad"
+   "group_cols_dropped": [
+    "mouse_id"
+   ],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "ad076ff0c2e4ddc76f60c9db7736995f84dbcc941eab25c63d979af9ec47f6e0"
   },
   {
    "dataset": "parkinsons_biomedical_voice_measurements-44c2da69ace1",
@@ -1247,15 +1496,20 @@
    "n_classes": 2,
    "n_train": 127,
    "n_test": 68,
-   "n_features": 24,
-   "n_categorical": 1,
+   "n_features": 23,
+   "n_categorical": 0,
+   "n_date": 0,
    "n_train_orig": 127,
    "n_test_orig": 68,
    "n_features_orig": 24,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "grouped",
-   "sha256": "8d5b99e744dad360299cb8414fd7418a348fa00f7fb252afee505676c4e6a3f4"
+   "group_cols_dropped": [
+    "patient_id"
+   ],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "004c9d5994685f3095124d370d51b035348bdf244db9c8bdff2b2fd500e117b0"
   },
   {
    "dataset": "polish_companies_bankruptcy-c6e7be38cb09",
@@ -1265,13 +1519,16 @@
    "n_test": 1930,
    "n_features": 64,
    "n_categorical": 0,
+   "n_date": 0,
    "n_train_orig": 3860,
    "n_test_orig": 1930,
    "n_features_orig": 64,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "4728d003b34732e0827e56e6f3e17fac9d00c831f88b4369d0077b6675e8314b"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "84bb8c61e89d1f14372541ba689e30e74040a97b975fe69d716b085cb9de57f6"
   },
   {
    "dataset": "porto_seguro-7894967113f3",
@@ -1281,13 +1538,16 @@
    "n_test": 10000,
    "n_features": 37,
    "n_categorical": 25,
+   "n_date": 0,
    "n_train_orig": 396804,
    "n_test_orig": 198402,
    "n_features_orig": 37,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "d162bf04aa3f3158d530943ad0bb1fb2f8d61a07f1306a939cc09fad76757b98"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "9823bf6d6d0928dd3c48b2b63eef7bbf6892320909963fea5f7e079c2edc0459"
   },
   {
    "dataset": "predict_students_dropout_and_academic_su-60806510bdda",
@@ -1297,13 +1557,16 @@
    "n_test": 1475,
    "n_features": 36,
    "n_categorical": 17,
+   "n_date": 0,
    "n_train_orig": 2949,
    "n_test_orig": 1475,
    "n_features_orig": 36,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "cc0ad4477350c0977d14a5862c37e8aaddf3c3a78847ee0a3ab1b2719b4ece5b"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "1fa626948d07e8ac24d52874b8f7141df5a672a8d9e660616bbdd36c8951006f"
   },
   {
    "dataset": "prostate_cancer_detection-d59b58af2363",
@@ -1313,13 +1576,16 @@
    "n_test": 108,
    "n_features": 500,
    "n_categorical": 0,
+   "n_date": 0,
    "n_train_orig": 214,
    "n_test_orig": 108,
    "n_features_orig": 15154,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "4161e4ba87f45af095f21538b32c5f85f214863c110db63576322d72bb11f6c9"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "fad6f6e37cec4a5e195f7d8fdd96a26e812ecde39a261625c04b453592e132fb"
   },
   {
    "dataset": "pva_revenue_prediction_kddcup98-94a4b79d0042",
@@ -1329,13 +1595,16 @@
    "n_test": 10000,
    "n_features": 452,
    "n_categorical": 57,
+   "n_date": 49,
    "n_train_orig": 96063,
    "n_test_orig": 48032,
    "n_features_orig": 477,
    "n_text_dropped": 0,
    "n_text_meta": 27,
    "task_type": "random",
-   "sha256": "256466ec67b6803d4dae80f40a34aeed226f0aff9862fb7cad7c0124a885756d"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "04131d0474e4b0d9d9dc4a65354e3d65df81c16f3ac3c55e9f46e7b2e76ccd0b"
   },
   {
    "dataset": "qsar_biodeg-99edbe20f66b",
@@ -1345,13 +1614,16 @@
    "n_test": 352,
    "n_features": 41,
    "n_categorical": 5,
+   "n_date": 0,
    "n_train_orig": 702,
    "n_test_orig": 352,
    "n_features_orig": 41,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "3a4bf9a3bb04facb453d2d4b8ccd3b7646cf48858a2a9c9fc5d5f9fe13cb7cea"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "e5c651d5070e3368516544f8a66979c418d6ee8f1f116da4d9667b91e3d21828"
   },
   {
    "dataset": "regensburg_pediatric_appendicitis-e7c24901d0c7",
@@ -1361,13 +1633,16 @@
    "n_test": 255,
    "n_features": 51,
    "n_categorical": 35,
+   "n_date": 0,
    "n_train_orig": 508,
    "n_test_orig": 255,
    "n_features_orig": 51,
    "n_text_dropped": 0,
    "n_text_meta": 3,
    "task_type": "random",
-   "sha256": "04780d469ca71f87ee0516f9e95af564173323c255f895782467c688db158056"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "0f700b3d96e45d3ab6c3cf7d075ed8fb4e220e22df9c2043ee3e0860326d5acc"
   },
   {
    "dataset": "santander_customer_satisfaction-504299481d76",
@@ -1377,13 +1652,16 @@
    "n_test": 10000,
    "n_features": 275,
    "n_categorical": 0,
+   "n_date": 0,
    "n_train_orig": 47386,
    "n_test_orig": 23694,
    "n_features_orig": 307,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "2f3c736f8d91f8c05c2c3f4d8b5de73603c0faf22d0004785ce6eeb750dc85c4"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "59afa91c89fd1c2698b55bf896a12cc20cb27481d3e78c97d35403fad629c946"
   },
   {
    "dataset": "santander_customer_transaction_predictio-23a97d4b68f1",
@@ -1393,13 +1671,16 @@
    "n_test": 10000,
    "n_features": 500,
    "n_categorical": 340,
+   "n_date": 0,
    "n_train_orig": 133333,
    "n_test_orig": 66667,
    "n_features_orig": 600,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "e3495df7403ce2205b48a998e4d76a5dabdbe7e546fdd116650711b926d06935"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "a0708203ddbf973ac75243e026d67b29b13a54fce8137e95df7d214ab8b74f61"
   },
   {
    "dataset": "sdss_17-3d9b16fdea21",
@@ -1409,13 +1690,16 @@
    "n_test": 10000,
    "n_features": 11,
    "n_categorical": 2,
+   "n_date": 0,
    "n_train_orig": 52035,
    "n_test_orig": 26018,
    "n_features_orig": 11,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "0ba859e6088e952a6006ecb0ef23b364dac60ecedb30b5bebfa66f2c26a48d14"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "19c7a59ee5b312f61c386502b0293c968e4763ef4fb68978d7936b99481eee7f"
   },
   {
    "dataset": "seismic_bumps-9636045db12f",
@@ -1425,13 +1709,16 @@
    "n_test": 862,
    "n_features": 15,
    "n_categorical": 4,
+   "n_date": 0,
    "n_train_orig": 1722,
    "n_test_orig": 862,
    "n_features_orig": 15,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "86291d398503cfeff70a0213c5e45158ae91ba69d1d3b507a59957706c9dd645"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "f7c5185066fbf387414c20850d7b25cf1e31fbb1123953db0f127b0467f485aa"
   },
   {
    "dataset": "sepsis_prediction_1m-77a236a7d8eb",
@@ -1439,15 +1726,20 @@
    "n_classes": 2,
    "n_train": 10000,
    "n_test": 10000,
-   "n_features": 43,
-   "n_categorical": 5,
+   "n_features": 42,
+   "n_categorical": 4,
+   "n_date": 0,
    "n_train_orig": 970175,
    "n_test_orig": 258511,
    "n_features_orig": 43,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "grouped",
-   "sha256": "5b70174d0709c5d39d9e141e7067e1d05d424885d814658583f7a53da2bed340"
+   "group_cols_dropped": [
+    "Patient_ID"
+   ],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "19671417ff0c336d99fc0d296a2632738feb8c6f0bcb83f5774d028b36bda61a"
   },
   {
    "dataset": "sepsis_survival_minimal_clinical_records-225532acc0df",
@@ -1457,13 +1749,16 @@
    "n_test": 10000,
    "n_features": 3,
    "n_categorical": 1,
+   "n_date": 0,
    "n_train_orig": 73469,
    "n_test_orig": 36735,
    "n_features_orig": 3,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "1ce388cdf80bd8322ac15ced5fdf75b144c59e5d9dec5207a874673920832543"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "885ff2c9e51793ed1ae6141f55ebb62e3b45ee8d5e93e34b9b4a5c85fa5fb24f"
   },
   {
    "dataset": "south_africa_coronary_heart_disease-0e8d7cd42b03",
@@ -1473,13 +1768,16 @@
    "n_test": 154,
    "n_features": 9,
    "n_categorical": 1,
+   "n_date": 0,
    "n_train_orig": 308,
    "n_test_orig": 154,
    "n_features_orig": 9,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "37879a84a0d1c32f9ae0ac8be678e5d5cc87af2a17b77d22f4c38e6f330cb6eb"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "524f2a31f5db41e879f7cdc507caa8550d6795d9aca4ed569c5fc5d17b484dd6"
   },
   {
    "dataset": "splice-0b61e96684a9",
@@ -1489,13 +1787,16 @@
    "n_test": 1064,
    "n_features": 60,
    "n_categorical": 60,
+   "n_date": 0,
    "n_train_orig": 2126,
    "n_test_orig": 1064,
    "n_features_orig": 60,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "257ef70e15f16524e5bcf4980c9883084e5831a1a22515c2caa28aa1926a79bb"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "e99bc3b2f365e763472cb3c8a524cd87347874e486fb95c840336d1f7b8754c4"
   },
   {
    "dataset": "taiwanese_bankruptcy_prediction-e1d1c0962bcb",
@@ -1505,13 +1806,16 @@
    "n_test": 2273,
    "n_features": 92,
    "n_categorical": 0,
+   "n_date": 0,
    "n_train_orig": 4546,
    "n_test_orig": 2273,
    "n_features_orig": 92,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "2fa1b417615c4ed4926ee7e974f5db99bff218a79136811fcd056ed30d92c2b9"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "8f90d207c2b7b9d29a61971efb512e09bb82ac329a548ca29b9273244c6dba64"
   },
   {
    "dataset": "thyroid_discordant-1111dc4e4f7d",
@@ -1521,13 +1825,16 @@
    "n_test": 1237,
    "n_features": 26,
    "n_categorical": 20,
+   "n_date": 0,
    "n_train_orig": 2474,
    "n_test_orig": 1237,
    "n_features_orig": 26,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "150e852cd9a98b773b3f80175749d86a233c20463c2e572e61c36aa72230e832"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "3f802a301c50af3c54fe939be213f81c952f602a456a8c9ca6666551b3401791"
   },
   {
    "dataset": "tour_travels_churn-638a10e1adbe",
@@ -1537,13 +1844,16 @@
    "n_test": 318,
    "n_features": 6,
    "n_categorical": 4,
+   "n_date": 0,
    "n_train_orig": 636,
    "n_test_orig": 318,
    "n_features_orig": 6,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "4871dcb58c305cf31a5c203bf8f50e8bd7aa3001519844777550d12b8d628fa7"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "44dfcea6426635409a0a7dba656a13b6cebaee30254988ee4dc1908cd5e7da93"
   },
   {
    "dataset": "website_phishing-e1ffdd9e6d3a",
@@ -1553,13 +1863,16 @@
    "n_test": 451,
    "n_features": 9,
    "n_categorical": 9,
+   "n_date": 0,
    "n_train_orig": 902,
    "n_test_orig": 451,
    "n_features_orig": 9,
    "n_text_dropped": 0,
    "n_text_meta": 0,
    "task_type": "random",
-   "sha256": "6106c62ec8a22f8af1b242ff65cff659989d4a214e8bc0e37eb0d6c3725e3037"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "be0987cf695831688dc75e2433d216d816f9e025ead9cbc2ec1b52b4e20f615f"
   },
   {
    "dataset": "wids_diabetes_mellitus-d05f898265f2",
@@ -1569,13 +1882,16 @@
    "n_test": 10000,
    "n_features": 181,
    "n_categorical": 30,
+   "n_date": 0,
    "n_train_orig": 84905,
    "n_test_orig": 42453,
    "n_features_orig": 181,
    "n_text_dropped": 0,
    "n_text_meta": 2,
    "task_type": "random",
-   "sha256": "42b7ba07ec44d9e3ce128cea8a31745be67e6a4388359fce6b8f503daa088271"
+   "group_cols_dropped": [],
+   "n_test_dropped_unseen_label": 0,
+   "sha256": "01f9503e180767ad7b95bf3ead436a1c9fc859ab667f1ae463996e11086c32f9"
   }
  ]
 }

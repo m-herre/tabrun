@@ -3,14 +3,16 @@
     python eval/run_eval.py runs/x/final.pt [--train train.py] [--data $TABRUN_DATA] [--out runs/x/eval.json]
 
 The model comes from ``load_model`` in the given train.py and is called exactly once per task:
-``model.predict(X_train, y_train, X_test, cat_mask, n_classes) -> logits [n_test, n_classes]``.
-Tasks are spread over all visible GPUs. Every task file is checked against eval/MANIFEST.json first.
+``model.predict(X_train, y_train, X_test, col_types, n_classes) -> logits [n_test, n_classes]``.
+Tasks are spread over all visible GPUs. Every task file is checked against eval/MANIFEST.json first. The submission's
+code runs in worker processes that only receive the predict inputs; test labels and scoring stay in this process.
 """
 import argparse
 import hashlib
 import importlib.util
 import json
 import os
+import queue
 import sys
 import time
 from pathlib import Path
@@ -43,29 +45,23 @@ def load_task(data: Path, entry: dict) -> dict:
     return arrays
 
 
-def worker(rank: int, args, entries: list, queue) -> None:
+def worker(rank: int, args, inbox, outbox) -> None:
+    """Runs the submission's code. It gets only the predict inputs; labels and scoring stay in the parent."""
     try:
-        run_shard(rank, args, entries, queue)
+        torch.cuda.set_device(rank)
+        spec = importlib.util.spec_from_file_location("submission", args.train)
+        sub = importlib.util.module_from_spec(spec)
+        sys.path.insert(0, str(Path(args.train).resolve().parent))
+        spec.loader.exec_module(sub)
+        model = sub.load_model(args.ckpt, device=f"cuda:{rank}")
+        for name, X_train, y_train, X_test, col_types, n_classes in iter(inbox.get, None):
+            torch.cuda.synchronize()
+            t = time.time()
+            logits = model.predict(X_train, y_train, X_test, col_types, n_classes)
+            proba = torch.softmax(logits.double(), -1).cpu().numpy()
+            outbox.put((name, proba, time.time() - t))
     finally:
-        queue.put(None)  # the parent counts shards; a failed shard exits non-zero and is caught there
-
-
-def run_shard(rank: int, args, entries: list, queue) -> None:
-    torch.cuda.set_device(rank)
-    spec = importlib.util.spec_from_file_location("submission", args.train)
-    sub = importlib.util.module_from_spec(spec)
-    sys.path.insert(0, str(Path(args.train).resolve().parent))
-    spec.loader.exec_module(sub)
-    model = sub.load_model(args.ckpt, device=f"cuda:{rank}")
-    for e in entries:
-        a = load_task(Path(args.data), e)
-        torch.cuda.synchronize()
-        t = time.time()
-        logits = model.predict(a["X_train"], a["y_train"], a["X_test"], a["cat_mask"], e["n_classes"])
-        assert logits.shape == (e["n_test"], e["n_classes"]), (e["dataset"], tuple(logits.shape))
-        proba = torch.softmax(logits.double(), -1).cpu().numpy()
-        torch.cuda.synchronize()
-        queue.put((e["dataset"], task_error(e["metric"], a["y_test"], proba), time.time() - t))
+        outbox.put(None)
 
 
 def main() -> None:
@@ -78,24 +74,36 @@ def main() -> None:
     manifest = json.loads((HERE / "MANIFEST.json").read_text())
     ref = json.loads((HERE / "catboost_ref.json").read_text())
     entries = sorted(manifest["tasks"], key=lambda e: -e["n_train"] * e["n_features"])
+    tasks = {e["dataset"]: (e, load_task(Path(args.data), e)) for e in entries}  # hash-checked
     n_gpu = torch.cuda.device_count()
-    shards = [entries[i::n_gpu] for i in range(n_gpu)]  # largest first, round-robin
 
     t0 = time.time()
     ctx = mp.get_context("spawn")
-    queue = ctx.SimpleQueue()
-    procs = [ctx.Process(target=worker, args=(r, args, shards[r], queue)) for r in range(n_gpu)]
+    inboxes, outbox = [ctx.Queue() for _ in range(n_gpu)], ctx.Queue()
+    procs = [ctx.Process(target=worker, args=(r, args, inboxes[r], outbox)) for r in range(n_gpu)]
     for proc in procs:
         proc.start()
+    for i, (e, a) in enumerate(tasks.values()):  # largest first, round-robin
+        inboxes[i % n_gpu].put((e["dataset"], a["X_train"], a["y_train"], a["X_test"], a["col_types"], e["n_classes"]))
+    for q in inboxes:
+        q.put(None)
     errors, seconds, done = {}, {}, 0
     while done < n_gpu:
-        item = queue.get()
+        try:
+            item = outbox.get(timeout=30)
+        except queue.Empty:
+            if any(proc.exitcode not in (None, 0) for proc in procs):
+                sys.exit("eval worker died")
+            continue
         if item is None:
             done += 1
             continue
-        errors[item[0]], seconds[item[0]] = item[1], item[2]
-        print(f"{len(errors):3d}/{len(entries)} {item[0]:60s} err {item[1]:.4f}  ref {ref[item[0]]['error']:.4f}  "
-              f"{item[2]:.1f}s", flush=True)
+        name, proba, sec = item
+        e, a = tasks[name]
+        assert proba.shape == (e["n_test"], e["n_classes"]), (name, proba.shape)
+        errors[name], seconds[name] = task_error(e["metric"], a["y_test"], proba), sec
+        print(f"{len(errors):3d}/{len(entries)} {name:60s} err {errors[name]:.4f}  ref {ref[name]['error']:.4f}  "
+              f"{sec:.1f}s", flush=True)
     for proc in procs:
         proc.join()
         if proc.exitcode != 0:

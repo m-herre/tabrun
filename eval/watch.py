@@ -1,11 +1,13 @@
 """FROZEN. Evaluate a run's snapshots as they appear and find its first crossing of the target.
 
-    python eval/watch.py runs/x [--train train.py] [--no-stop] [--keep-all]
+    python eval/watch.py runs/x [--no-stop] [--keep-all] [--grid N]
 
 Only snapshots on the record grid (steps that are multiples of GRID) count. The first one with r <= TARGET is the
-crossing; its ``time_s`` (run.sh clock at that step) is the run's time. The watcher then writes ``crossing.json``
-and ``STOP`` (train.py stops at its next snapshot) and keeps only the bracket: the last snapshot above the target and
-the crossing one. If the run ends without a crossing, ``crossing.json`` says ``"crossed": false``.
+crossing. Its time is the later of the snapshot's ``time_s`` (written by train.py) and the time run.sh first saw the
+file on disk (``seen.txt``). The watcher then writes ``crossing.json`` and ``STOP`` (train.py stops at its next
+snapshot) and keeps only the bracket: the last snapshot above the target and the crossing one. If the run ends
+without a crossing, ``crossing.json`` says ``"crossed": false``. Snapshots are evaluated with the code that run.sh
+copied to ``<run>/code`` at the start.
 """
 import argparse
 import json
@@ -25,29 +27,43 @@ GRID = 250
 SNAP = re.compile(r"snap-step(\d+)\.pt$")
 
 
+def evaluate(snapshot: Path, train: Path) -> dict:
+    cmd = [sys.executable, str(HERE / "run_eval.py"), str(snapshot), "--train", str(train)]
+    if subprocess.run(cmd, stdout=subprocess.DEVNULL).returncode != 0:  # one retry, then fail loudly
+        subprocess.run(cmd, stdout=subprocess.DEVNULL, check=True)
+    return json.loads((snapshot.parent / f"eval-{snapshot.stem}.json").read_text())
+
+
+def seen_s(run: Path, name: str) -> float | None:
+    """When run.sh first saw the file (seconds since its clock start)."""
+    f = run / "seen.txt"
+    rows = [line.split() for line in f.read_text().splitlines()] if f.exists() else []
+    return next((float(t) for n, t in rows if n == name), None)
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("run", type=Path)
-    p.add_argument("--train", default=str(HERE.parent / "train.py"))
     p.add_argument("--no-stop", action="store_true", help="do not stop training at the crossing (full curve)")
     p.add_argument("--keep-all", action="store_true", help="do not delete snapshots outside the bracket")
     p.add_argument("--grid", type=int, default=GRID, help="research only (e.g. a finer replay); records use GRID")
     args = p.parse_args()
     run = args.run
     crossing_file, final = run / "crossing.json", run / "final.pt"
+    if crossing_file.exists():
+        sys.exit(f"{crossing_file} exists: this run already has a result")
     evaluated = lambda f: (run / f"eval-{f.stem}.json").exists()
-    crossing = None
-    below = None  # last grid snapshot with r > TARGET before the crossing (lower bracket)
+    crossing, below = None, None  # below: last grid snapshot with r > TARGET before the crossing
 
     while True:
+        train = run / "code" / "train.py"
+        train = train if train.exists() else HERE.parent / "train.py"  # runs not started by run.sh (research)
         snaps = sorted((int(SNAP.search(f.name)[1]), f) for f in run.glob("snap-step*.pt") if SNAP.search(f.name))
         grid = [(s, f) for s, f in snaps if s % args.grid == 0]
         for step, f in grid:
             if evaluated(f) or (crossing and not args.no_stop):
                 continue
-            subprocess.run([sys.executable, str(HERE / "run_eval.py"), str(f), "--train", args.train], check=True,
-                           stdout=subprocess.DEVNULL)
-            e = json.loads((run / f"eval-{f.stem}.json").read_text())
+            e = evaluate(f, train)
             print(f"step {step:7d}  r {e['r']:.4f}  win {e['win_rate']:.3f}", flush=True)
             if crossing:
                 continue
@@ -57,11 +73,16 @@ def main() -> None:
                 below = f
                 continue
             ck = torch.load(f, map_location="cpu", weights_only=True)
-            crossing = dict(crossed=True, step=step, time_s=ck["time_s"], r=e["r"], win_rate=e["win_rate"],
-                            snapshot=f.name, below=below.name if below else None, grid=args.grid,
-                            seed=ck["args"]["seed"], schedule_steps=ck["args"]["steps"])
+            assert ck["step"] == step, (f.name, ck["step"])
+            seen = seen_s(run, f.name)
+            meta = json.loads((run / "meta.json").read_text()) if (run / "meta.json").exists() else {}
+            time_s = None if ck["time_s"] is None else max(t for t in (ck["time_s"], seen) if t is not None)
+            crossing = dict(crossed=True, step=step, time_s=time_s, time_train_s=ck["time_s"], time_seen_s=seen,
+                            r=e["r"], win_rate=e["win_rate"], r_by_slice=e["r_by_slice"], snapshot=f.name,
+                            below=below.name if below else None, grid=args.grid, seed=ck["args"]["seed"],
+                            schedule_steps=ck["args"]["steps"], **meta)
             crossing_file.write_text(json.dumps(crossing, indent=1) + "\n")
-            print(f"CROSSING at step {step}, time {ck['time_s']} s, r {e['r']:.4f}", flush=True)
+            print(f"CROSSING at step {step}, time {time_s} s, r {e['r']:.4f}", flush=True)
             if not args.no_stop:
                 (run / "STOP").touch()
         if crossing and not args.keep_all:  # keep the bracket only
