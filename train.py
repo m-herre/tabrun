@@ -253,8 +253,10 @@ class Muon(torch.optim.Optimizer):
     """Muon on every parameter (reshaped to 2D), nesterov momentum, decoupled weight decay, lr scaled to match
     AdamW's update RMS (Moonlight). As TabICLv2 / nanotabiclv2-mainref."""
 
-    def __init__(self, params, lr, weight_decay=0.01, momentum=0.9, matched_adamw_rms=0.2):
+    def __init__(self, params, lr, weight_decay=0.01, momentum=0.9, matched_adamw_rms=0.2,
+                 bf16=False):
         super().__init__(params, dict(lr=lr, weight_decay=weight_decay, momentum=momentum, rms=matched_adamw_rms))
+        self.bf16 = bf16
 
     @torch.no_grad()
     def step(self):
@@ -267,7 +269,11 @@ class Muon(torch.optim.Optimizer):
                     buckets.setdefault((tuple(p.shape), p.dtype, p.device), []).append(p)
             for params in buckets.values():
                 grads = [p.grad for p in params]
-                buffers = [self.state[p].setdefault("momentum_buffer", torch.zeros_like(p)) for p in params]
+                buffers = []
+                for p in params:
+                    if "momentum_buffer" not in self.state[p]:
+                        self.state[p]["momentum_buffer"] = torch.zeros_like(p)
+                    buffers.append(self.state[p]["momentum_buffer"])
                 torch._foreach_mul_(buffers, group["momentum"])
                 torch._foreach_add_(buffers, grads)
                 gs = torch._foreach_add(grads, buffers, alpha=group["momentum"])
@@ -275,12 +281,14 @@ class Muon(torch.optim.Optimizer):
                 transposed = g.size(-2) > g.size(-1)
                 x = g.transpose(-2, -1) if transposed else g
                 x = x / (x.norm(dim=(-2, -1), keepdim=True) + 1e-7)
+                if self.bf16:
+                    x = x.bfloat16()
                 for _ in range(5):
                     a = x @ x.transpose(-2, -1)
                     x = 3.4445 * x + (-4.7750 * a + 2.0315 * (a @ a)) @ x
                 if transposed:
                     x = x.transpose(-2, -1)
-                updates = list(x.reshape(len(params), *params[0].shape).unbind())
+                updates = list(x.to(params[0].dtype).reshape(len(params), *params[0].shape).unbind())
                 lr = group["lr"] * math.sqrt(max(g.shape[-2:])) * group["rms"]
                 torch._foreach_mul_(params, 1 - group["lr"] * group["weight_decay"])
                 torch._foreach_add_(params, updates, alpha=-lr)
@@ -296,7 +304,7 @@ def lr_factor(step: int, total: int, warmup: float, lr: float, lr_end: float = 1
 
 # ============================================================================================ training
 
-SCHEDULE_ARGS = ("steps", "batch_size", "micro_batch_size", "lr", "clip", "seed", "tiny")  # fixed by --resume
+SCHEDULE_ARGS = ("steps", "batch_size", "micro_batch_size", "lr", "clip", "seed", "tiny", "muon_bf16")
 
 
 class StepBatches(torch.utils.data.IterableDataset):
@@ -373,12 +381,13 @@ def main() -> None:
     p.add_argument("--resume", default=None, help="snapshot to continue from exactly (schedule args come from it)")
     p.add_argument("--tiny", action="store_true", help="smoke tests")
     p.add_argument("--compile", action="store_true", help="compile the model inside the timed run")
+    p.add_argument("--muon-bf16", action="store_true", help="BF16 Newton-Schulz products; FP32 momentum and weights")
     p.add_argument("--limit-steps", type=int, default=None, help="research canary only; preserve the LR schedule")
     args = p.parse_args()
     ck = torch.load(args.resume, map_location="cpu", weights_only=True) if args.resume else None
     if ck is not None:
         for k in SCHEDULE_ARGS:
-            setattr(args, k, ck["args"][k])
+            setattr(args, k, ck["args"].get(k, False) if k == "muon_bf16" else ck["args"][k])
 
     ddp = "RANK" in os.environ
     if ddp:
@@ -396,7 +405,7 @@ def main() -> None:
     torch.manual_seed(args.seed)
     model = Model(**dict(CONFIG, **(TINY if args.tiny else {}))).to(device)
     raw = model
-    opt = Muon(raw.parameters(), lr=args.lr)
+    opt = Muon(raw.parameters(), lr=args.lr, bf16=args.muon_bf16)
     start = 0
     if ck is not None:
         assert ck["world"] == world, f"resume needs world size {ck['world']}: the data stream depends on it"

@@ -52,6 +52,7 @@ eval in the shortest end-to-end time on 2x RTX PRO 6000.
 |---|------|------|-------------|------|--------|
 | 0 | **3.06 h** (11,025 s) | 3.64 h / 13,750; 2.43 h / 9,250; 3.12 h / 11,750 | Kumo Tabular small architecture, TabICLv2 graph_scm prior (stage 1), Muon, `--steps 20000` | 2026-10-17 | `records/20261017_r0` |
 | 1 | **1.87 h** (6,729 s) | 2.01 h / 11,750; 1.91 h / 10,750; 1.68 h / 9,750 | Batched FP32 Muon, direct constant-column detection, one loss sync per step, dynamic compiled training; same model/prior/schedule; 39% less time, Welch p = 0.0336 | 2026-10-17 | `records/20261017_r1` |
+| 2 | **1.42 h** (5,117 s) | 1.23 h / 7,000; 1.73 h / 9,750; 1.31 h / 7,500 | Binary-enriched graph_scm prior, 12k cosine schedule at LR 0.0012, BF16 Muon products with FP32 weights/momentum; 24% less time, Welch p = 0.04275 | 2026-10-17 | `records/20261017_r2` |
 
 ## Run
 
@@ -62,6 +63,22 @@ python tools/curve.py runs/NAME/seed0               # r against step and clock, 
 python eval/metrics.py runs/NAME [--prev records/OLD]  # record check
 sbatch slurm/eval.sbatch CKPT                       # eval any checkpoint
 ```
+
+To reproduce record 2 with a fresh run name:
+
+```bash
+TORCHINDUCTOR_COMPILE_THREADS=2 bash slurm/record.sh NAME "0 1 2" \
+  --steps 12000 --lr 0.0012 --compile --muon-bf16 --log-every 100
+```
+
+The current synthetic prior samples binary tasks with probability about 0.526
+(half are forced binary, half use the original uniform 2–20 class sampling).
+Muon optionally uses BF16 Newton–Schulz products; weights and momentum remain FP32.
+This record changes the training distribution, schedule and optimizer numerics;
+it is not a numerical-equivalence claim. The three-seed Welch p-value is 0.04275.
+The root `train.py` and `prior.py` are byte-identical to every seed's archived
+`code/` copies. Launch metadata names the base checkout (`42c7f61`); its
+`code_sha256` pins the actual training source, which was uncommitted at launch.
 
 - `--steps` sets the length of the cosine schedule; the run usually stops earlier, at its crossing.
 - Snapshots hold the full state (weights, Muon momentum, step, args, world size). The watcher keeps only the

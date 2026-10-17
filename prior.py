@@ -1377,7 +1377,10 @@ class PriorDataset(IterableDataset):
             # the group is a single sub-group, which shares the number of features
             gp_num_features = round(np.random.uniform(self.min_features, gp_max_features))
             for _ in range(actual_gp_size):
-                num_classes = None if self.regression else np.random.randint(2, self.max_classes + 1)
+                # Give binary decision boundaries substantial training coverage while
+                # retaining the full multiclass prior. All choices remain synthetic.
+                num_classes = None if self.regression else (
+                    2 if np.random.random() < 0.5 else np.random.randint(2, self.max_classes + 1))
                 param_list.append(dict(regression=self.regression, config=self.config, seq_len=gp_seq_len,
                                        train_size=gp_train_size, max_features=gp_max_features,
                                        num_features=gp_num_features, num_classes=num_classes))
