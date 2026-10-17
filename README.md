@@ -48,9 +48,9 @@ eval in the shortest end-to-end time on 2x RTX PRO 6000.
 
 ## Records
 
-| # | time | r (mean of seeds) | description | date | folder |
-|---|------|-------------------|-------------|------|--------|
-| 0 | tbd | tbd | Kumo Tabular small architecture, TabICLv2 graph_scm prior, Muon (stage 1) | | `records/` |
+| # | time (mean of seeds) | seeds: crossing time / step | description | date | folder |
+|---|------|------|-------------|------|--------|
+| 0 | **3.06 h** (11,025 s) | 3.64 h / 13,750; 2.43 h / 9,250; 3.12 h / 11,750 | Kumo Tabular small architecture, TabICLv2 graph_scm prior (stage 1), Muon, `--steps 20000` | 2026-10-17 | `records/20261017_r0` |
 
 ## Run
 
