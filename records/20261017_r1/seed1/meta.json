@@ -1,0 +1,1 @@
+{"gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition", "ngpu": 2, "cpus": 64, "host": "node-1", "commit": "f839b19", "code_sha256": "bc61a24d381f3189", "env_sha256": "c51bb524beb9f7b2", "args": "--seed 1 --steps 20000 --compile --log-every 100"}

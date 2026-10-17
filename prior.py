@@ -1220,8 +1220,11 @@ def delete_unique_features(X: Tensor, d: Tensor) -> Tuple[Tensor, Tensor]:
     def filter_unique_features(xi: Tensor, di: int) -> Tuple[Tensor, Tensor]:
         num_features = xi.shape[-1]
         xi = xi[:, :di]
-        unique_mask = [len(torch.unique(xi[:, j])) > 1 for j in range(di)]
-        di_new = sum(unique_mask)
+        # Only distinguish constant from nonconstant columns; sorting every column
+        # is unnecessary. Compare rows after the first so one-row inputs (including
+        # NaNs) still have exactly one unique value, matching torch.unique.
+        unique_mask = (xi[1:] != xi[:1]).any(dim=0)
+        di_new = int(unique_mask.sum())
         xi_new = F.pad(xi[:, unique_mask], pad=(0, num_features - di_new), mode="constant", value=0)
         return xi_new, torch.tensor(di_new, device=xi.device)
 

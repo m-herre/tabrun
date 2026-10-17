@@ -47,7 +47,12 @@ class LogScale(nn.Module):
             nn.init.zeros_(self.gate[-1].bias)
 
     def forward(self, q: Tensor, n_keys: int) -> Tensor:  # q [..., S, H, hd]
-        out = q * (math.log(max(n_keys, 1)) * self.head_scale.to(q.dtype)).view(-1, 1)
+        # Python math.log specializes symbolic sequence lengths under Dynamo.
+        # Keep the length as a tensor in compiled graphs so one graph handles
+        # different feature counts and context sizes.
+        log_n = (torch.scalar_tensor(n_keys, dtype=torch.float64, device=q.device).clamp_min(1).log()
+                 if torch.compiler.is_compiling() else math.log(max(n_keys, 1)))
+        out = q * (log_n * self.head_scale.to(q.dtype)).view(-1, 1)
         return out if self.gate is None else out * (1 + self.gate(q).tanh())
 
 
@@ -253,16 +258,32 @@ class Muon(torch.optim.Optimizer):
 
     @torch.no_grad()
     def step(self):
+        # Batch equally shaped matrices: each matrix retains its own Frobenius norm.
+        # Keep FP32 arithmetic and the original momentum/state format.
         for group in self.param_groups:
+            buckets = {}
             for p in group["params"]:
-                if p.grad is None:
-                    continue
-                buf = self.state[p].setdefault("momentum_buffer", torch.zeros_like(p.grad))
-                buf.mul_(group["momentum"]).add_(p.grad)
-                g = p.grad.add(buf, alpha=group["momentum"]).reshape(len(p.grad), -1)
-                p.mul_(1 - group["lr"] * group["weight_decay"])
-                lr = group["lr"] * math.sqrt(max(g.shape)) * group["rms"]
-                p.add_(newton_schulz5(g).view(p.shape), alpha=-lr)
+                if p.grad is not None:
+                    buckets.setdefault((tuple(p.shape), p.dtype, p.device), []).append(p)
+            for params in buckets.values():
+                grads = [p.grad for p in params]
+                buffers = [self.state[p].setdefault("momentum_buffer", torch.zeros_like(p)) for p in params]
+                torch._foreach_mul_(buffers, group["momentum"])
+                torch._foreach_add_(buffers, grads)
+                gs = torch._foreach_add(grads, buffers, alpha=group["momentum"])
+                g = torch.stack(gs).reshape(len(params), len(params[0]), -1)
+                transposed = g.size(-2) > g.size(-1)
+                x = g.transpose(-2, -1) if transposed else g
+                x = x / (x.norm(dim=(-2, -1), keepdim=True) + 1e-7)
+                for _ in range(5):
+                    a = x @ x.transpose(-2, -1)
+                    x = 3.4445 * x + (-4.7750 * a + 2.0315 * (a @ a)) @ x
+                if transposed:
+                    x = x.transpose(-2, -1)
+                updates = list(x.reshape(len(params), *params[0].shape).unbind())
+                lr = group["lr"] * math.sqrt(max(g.shape[-2:])) * group["rms"]
+                torch._foreach_mul_(params, 1 - group["lr"] * group["weight_decay"])
+                torch._foreach_add_(params, updates, alpha=-lr)
 
 
 def lr_factor(step: int, total: int, warmup: float, lr: float, lr_end: float = 1e-7) -> float:
@@ -351,6 +372,8 @@ def main() -> None:
     p.add_argument("--snap-every", type=int, default=250, help="full-state snapshot period in steps (record grid: 250)")
     p.add_argument("--resume", default=None, help="snapshot to continue from exactly (schedule args come from it)")
     p.add_argument("--tiny", action="store_true", help="smoke tests")
+    p.add_argument("--compile", action="store_true", help="compile the model inside the timed run")
+    p.add_argument("--limit-steps", type=int, default=None, help="research canary only; preserve the LR schedule")
     args = p.parse_args()
     ck = torch.load(args.resume, map_location="cpu", weights_only=True) if args.resume else None
     if ck is not None:
@@ -380,6 +403,12 @@ def main() -> None:
         raw.load_state_dict(ck["state_dict"])
         opt.load_state_dict(ck["optim"])
         start = ck["step"]
+    if args.compile:
+        # An empty per-run cache keeps compilation inside the record clock.
+        os.environ["TORCHINDUCTOR_CACHE_DIR"] = os.path.join(os.path.abspath(args.out), f"compile-rank{rank}")
+        os.environ["TRITON_CACHE_DIR"] = os.path.join(os.path.abspath(args.out), f"triton-rank{rank}")
+        torch._dynamo.config.optimize_ddp = False
+        model = torch.compile(model, dynamic=True, options={"shape_padding": False})
     if ddp:
         model = nn.parallel.DistributedDataParallel(model, device_ids=[device])
     stream = make_stream(args.batch_size // world, args.seed, rank, start, args.workers)
@@ -397,7 +426,7 @@ def main() -> None:
                 "args": vars(args), "world": world, "time_s": None if ck is not None else round(elapsed, 2)}
 
     done = start
-    for step in range(start, args.steps):
+    for step in range(start, min(args.steps, args.limit_steps) if args.limit_steps else args.steps):
         for g in opt.param_groups:
             g["lr"] = args.lr * lr_factor(step, args.steps, 0.01 * args.steps, args.lr)
         model.train()
@@ -415,7 +444,8 @@ def main() -> None:
                     logits = model(X, y[:, :n])
                     loss = F.cross_entropy(logits.flatten(0, 1).float(), y[:, n:].flatten()) / len(micro)
                 loss.backward()
-            loss_sum += loss.item()
+            loss_sum = loss_sum + loss.detach()
+        loss_sum = float(loss_sum)
         if not math.isfinite(loss_sum):
             raise FloatingPointError(f"loss {loss_sum} at step {step + 1}")
         if args.clip > 0:
