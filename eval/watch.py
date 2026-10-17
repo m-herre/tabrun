@@ -10,10 +10,13 @@ without a crossing, ``crossing.json`` says ``"crossed": false``. Snapshots are e
 copied to ``<run>/code`` at the start.
 """
 import argparse
+import fcntl
 import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -24,14 +27,23 @@ sys.path.insert(0, str(HERE))
 from metrics import TARGET  # noqa: E402
 
 GRID = 250
+EVAL_TIMEOUT_S = 600
 STALL_S = 1800  # no train.log update for this long and no final.pt: training died
 SNAP = re.compile(r"snap-step(\d+)\.pt$")
 
 
 def evaluate(snapshot: Path, train: Path) -> dict:
+    """One eval at a time per node (concurrent evals on one GPU have deadlocked), with a timeout and one retry."""
     cmd = [sys.executable, str(HERE / "run_eval.py"), str(snapshot), "--train", str(train)]
-    if subprocess.run(cmd, stdout=subprocess.DEVNULL).returncode != 0:  # one retry, then fail loudly
-        subprocess.run(cmd, stdout=subprocess.DEVNULL, check=True)
+    with open(Path(tempfile.gettempdir()) / f"tabrun-eval-{os.getuid()}.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for attempt in range(2):
+            try:
+                subprocess.run(cmd, stdout=subprocess.DEVNULL, check=True, timeout=EVAL_TIMEOUT_S)
+                break
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                if attempt == 1:
+                    raise
     return json.loads((snapshot.parent / f"eval-{snapshot.stem}.json").read_text())
 
 
