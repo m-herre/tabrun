@@ -1,0 +1,88 @@
+W1019 10:22:19.884000 1284298 torch/distributed/run.py:803] 
+W1019 10:22:19.884000 1284298 torch/distributed/run.py:803] *****************************************
+W1019 10:22:19.884000 1284298 torch/distributed/run.py:803] Setting OMP_NUM_THREADS environment variable for each process to be 1 in default, to avoid your system being overloaded, please further tune the variable for optimal performance in your application as needed. 
+W1019 10:22:19.884000 1284298 torch/distributed/run.py:803] *****************************************
+phase: model+opt ready 3.9s
+phase: prior stream spawned 4.0s
+params 27.0M  world 2  batch 64  steps 0->12000
+.venv/lib/python3.13/site-packages/torch/multiprocessing/reductions.py:417: UserWarning: The PyTorch API of nested tensors is in prototype stage and will change in the near future. We recommend specifying layout=torch.jagged when constructing a nested tensor, as this layout receives active development, has better operator coverage, and works with torch.compile. (Triggered internally at /pytorch/aten/src/ATen/NestedTensorImpl.cpp:178.)
+  return torch._nested_view_from_buffer_copy(buffer, sizes, strides, offsets)
+.venv/lib/python3.13/site-packages/torch/multiprocessing/reductions.py:417: UserWarning: The PyTorch API of nested tensors is in prototype stage and will change in the near future. We recommend specifying layout=torch.jagged when constructing a nested tensor, as this layout receives active development, has better operator coverage, and works with torch.compile. (Triggered internally at /pytorch/aten/src/ATen/NestedTensorImpl.cpp:178.)
+  return torch._nested_view_from_buffer_copy(buffer, sizes, strides, offsets)
+phase: first prior batch 38.5s (waited 34.4s) d=[12, 12, 12, 12, 12, 12, 12, 12, 6, 6, 6, 6, 6, 6, 6, 6, 7, 7, 7, 7, 5, 7, 7, 7, 94, 94, 94, 68, 87, 92, 89, 94]
+step 100/12000 loss 1.1607 lr 9.90e-04 elapsed 277s
+step 200/12000 loss 1.0018 lr 1.20e-03 elapsed 322s
+step 300/12000 loss 0.6256 lr 1.20e-03 elapsed 368s
+step 400/12000 loss 0.6686 lr 1.20e-03 elapsed 413s
+step 500/12000 loss 0.6728 lr 1.20e-03 elapsed 459s
+step 600/12000 loss 0.7966 lr 1.20e-03 elapsed 505s
+step 700/12000 loss 0.4450 lr 1.19e-03 elapsed 551s
+step 800/12000 loss 0.5438 lr 1.19e-03 elapsed 598s
+step 900/12000 loss 0.6272 lr 1.19e-03 elapsed 645s
+step 1000/12000 loss 0.3592 lr 1.18e-03 elapsed 692s
+step 1100/12000 loss 0.6910 lr 1.18e-03 elapsed 738s
+step 1200/12000 loss 0.3748 lr 1.18e-03 elapsed 784s
+step 1300/12000 loss 0.4948 lr 1.17e-03 elapsed 832s
+step 1400/12000 loss 0.6652 lr 1.17e-03 elapsed 876s
+step 1500/12000 loss 0.5775 lr 1.16e-03 elapsed 923s
+step 1600/12000 loss 0.5158 lr 1.15e-03 elapsed 970s
+step 1700/12000 loss 0.5481 lr 1.15e-03 elapsed 1015s
+step 1800/12000 loss 0.5091 lr 1.14e-03 elapsed 1063s
+step 1900/12000 loss 0.4413 lr 1.13e-03 elapsed 1112s
+step 2000/12000 loss 0.3266 lr 1.13e-03 elapsed 1162s
+step 2100/12000 loss 0.5223 lr 1.12e-03 elapsed 1216s
+step 2200/12000 loss 0.6939 lr 1.11e-03 elapsed 1270s
+step 2300/12000 loss 0.5184 lr 1.10e-03 elapsed 1325s
+step 2400/12000 loss 0.7124 lr 1.09e-03 elapsed 1377s
+step 2500/12000 loss 0.4369 lr 1.09e-03 elapsed 1430s
+step 2600/12000 loss 0.5981 lr 1.08e-03 elapsed 1481s
+step 2700/12000 loss 0.4745 lr 1.07e-03 elapsed 1533s
+step 2800/12000 loss 0.5873 lr 1.06e-03 elapsed 1584s
+step 2900/12000 loss 0.5145 lr 1.05e-03 elapsed 1636s
+step 3000/12000 loss 0.7285 lr 1.03e-03 elapsed 1688s
+step 3100/12000 loss 0.5727 lr 1.02e-03 elapsed 1739s
+step 3200/12000 loss 0.6337 lr 1.01e-03 elapsed 1790s
+step 3300/12000 loss 0.5386 lr 1.00e-03 elapsed 1839s
+step 3400/12000 loss 0.5973 lr 9.88e-04 elapsed 1887s
+step 3500/12000 loss 0.6434 lr 9.76e-04 elapsed 1933s
+step 3600/12000 loss 0.6215 lr 9.64e-04 elapsed 1977s
+step 3700/12000 loss 0.8010 lr 9.51e-04 elapsed 2023s
+step 3800/12000 loss 0.6236 lr 9.38e-04 elapsed 2069s
+step 3900/12000 loss 0.3937 lr 9.25e-04 elapsed 2115s
+step 4000/12000 loss 0.4785 lr 9.11e-04 elapsed 2161s
+step 4100/12000 loss 0.3564 lr 8.97e-04 elapsed 2207s
+step 4200/12000 loss 0.5865 lr 8.84e-04 elapsed 2252s
+step 4300/12000 loss 0.5272 lr 8.69e-04 elapsed 2298s
+step 4400/12000 loss 0.5357 lr 8.55e-04 elapsed 2343s
+step 4500/12000 loss 0.4350 lr 8.41e-04 elapsed 2390s
+step 4600/12000 loss 0.3711 lr 8.26e-04 elapsed 2437s
+step 4700/12000 loss 0.4036 lr 8.11e-04 elapsed 2483s
+step 4800/12000 loss 0.2952 lr 7.96e-04 elapsed 2529s
+step 4900/12000 loss 0.5322 lr 7.81e-04 elapsed 2576s
+step 5000/12000 loss 0.4439 lr 7.66e-04 elapsed 2622s
+step 5100/12000 loss 0.2747 lr 7.51e-04 elapsed 2667s
+step 5200/12000 loss 0.4783 lr 7.35e-04 elapsed 2712s
+step 5300/12000 loss 0.4181 lr 7.20e-04 elapsed 2759s
+step 5400/12000 loss 0.5481 lr 7.04e-04 elapsed 2806s
+step 5500/12000 loss 0.2518 lr 6.89e-04 elapsed 2851s
+step 5600/12000 loss 0.3782 lr 6.73e-04 elapsed 2897s
+step 5700/12000 loss 0.3964 lr 6.57e-04 elapsed 2942s
+step 5800/12000 loss 0.5048 lr 6.41e-04 elapsed 2988s
+step 5900/12000 loss 0.4711 lr 6.26e-04 elapsed 3034s
+step 6000/12000 loss 0.3863 lr 6.10e-04 elapsed 3080s
+step 6100/12000 loss 0.3753 lr 5.94e-04 elapsed 3125s
+step 6200/12000 loss 0.5179 lr 5.78e-04 elapsed 3171s
+step 6300/12000 loss 0.3647 lr 5.62e-04 elapsed 3216s
+step 6400/12000 loss 0.4909 lr 5.46e-04 elapsed 3256s
+step 6500/12000 loss 0.4794 lr 5.31e-04 elapsed 3295s
+step 6600/12000 loss 0.6037 lr 5.15e-04 elapsed 3332s
+step 6700/12000 loss 0.3664 lr 4.99e-04 elapsed 3370s
+step 6800/12000 loss 0.4066 lr 4.84e-04 elapsed 3408s
+step 6900/12000 loss 0.5713 lr 4.68e-04 elapsed 3448s
+step 7000/12000 loss 0.4851 lr 4.53e-04 elapsed 3487s
+step 7100/12000 loss 0.7002 lr 4.37e-04 elapsed 3527s
+step 7200/12000 loss 0.4651 lr 4.22e-04 elapsed 3565s
+step 7300/12000 loss 0.4674 lr 4.07e-04 elapsed 3604s
+step 7400/12000 loss 0.4429 lr 3.92e-04 elapsed 3643s
+step 7500/12000 loss 0.5373 lr 3.77e-04 elapsed 3682s
+saved runs/20261019_rsi_n004/seed2/final.pt at step 7500

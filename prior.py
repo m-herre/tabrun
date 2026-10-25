@@ -60,10 +60,19 @@ class PriorConfig:
     remove_trivial_datasets: bool = False
     trivial_dataset_threshold: float = 0.05
     use_corrected_cat_meta_sampling: bool = False
+    # --- knobs for this run (n001), see proposal.md ---------------------------------------------
+    # Feature counts per group: u ** feature_count_power * (max - min) + min. 1.0 is the upstream
+    # uniform draw; >1 skews towards few columns (the eval feature counts are strongly skewed:
+    # median 24.5, q75 111) and makes each row-embedding step cheaper (its cost is linear in columns).
+    feature_count_power: float = 1.0
+    # Probability that a dataset gets synthetic missing values, and the Beta shape of the rate.
+    missing_prob: float = 0.0
+    missing_beta: Tuple[float, float] = (0.6, 3.0)
 
 # The v2 stage scripts pass --graph_noise False --allow_act_warping False --min_n_nodes 2 --max_n_nodes 32
 # --cauchy_dag_offset 0.0 (all dataclass defaults) plus the two filters below.
-STAGE_CONFIG = PriorConfig(filter_unpredictable_graphs=True, filter_unpredictable_datasets=True)
+STAGE_CONFIG = PriorConfig(filter_unpredictable_graphs=True, filter_unpredictable_datasets=True,
+                            feature_count_power=2.0, missing_prob=0.0)
 
 # Shape kwargs of scripts/train_v2_{clf,reg}_stage{1,2,3}.sh (identical for clf and reg; max_classes and
 # regression are passed separately). seq_len_per_gp=True in all three is the PriorDataset default.
@@ -1277,6 +1286,9 @@ def should_filter(X: torch.Tensor, y: torch.Tensor, config: PriorConfig, *, is_c
 
     X_np = X.detach().cpu().numpy()
     Y_np = Y.detach().cpu().numpy()
+    # synthetic missing values: sklearn's ExtraTrees does not accept NaN; features are standardised,
+    # so imputing the column mean (0) is the same imputation the model does from the train rows.
+    X_np = np.nan_to_num(X_np, nan=0.0)
 
     # random_state=0 does not give OOB scores for all samples for some 133 <= n <= 257
     et = ExtraTreesRegressor(n_estimators=n_estimators, bootstrap=True, oob_score=True, n_jobs=1, random_state=1,
@@ -1307,6 +1319,39 @@ def should_filter(X: torch.Tensor, y: torch.Tensor, config: PriorConfig, *, is_c
         return True
     return False
 
+def inject_missing(X: Tensor, d: int, config: PriorConfig) -> Tensor:
+    """Corrupt the active columns of one standardised dataset with synthetic missing values.
+
+    The eval encodes missing cells as NaN, while the upstream prior never produces one, so the model's
+    missingness projection (``CellEmbedding.nan_lin``) and train-row mean imputation stay untrained.
+    Cells are replaced with NaN in two ways: independent per-cell drops within an affected column, and a
+    contiguous block of rows (structural missingness, possibly on only one side of the train/test split).
+    The label is untouched. Uses the global numpy RNG, which ``StepBatches`` seeds per step.
+    """
+    if d <= 0 or np.random.random() >= config.missing_prob:
+        return X
+    frac = float(np.clip(np.random.beta(*config.missing_beta), 0.0, 0.8))
+    if frac <= 0:
+        return X
+    T = X.size(-2)  # (.., rows, columns): generate_dataset holds a single (1, T, H) dataset
+    affected = np.nonzero(np.random.random(d) < min(1.0, 4.0 * frac))[0]
+    if affected.size == 0:
+        return X
+    X = X.clone()
+    active = X[..., :d]
+    for j in affected:
+        if np.random.random() < 0.4:  # scattered cells in this column
+            p = min(0.9, frac * (0.6 + 0.8 * np.random.random()))
+            mask = torch.from_numpy(np.random.random(T) < p)
+        else:  # one contiguous missing block
+            length = max(1, int(round(frac * T * (0.5 + 0.8 * np.random.random()))))
+            start = int(np.random.randint(0, max(1, T - length + 1)))
+            mask = torch.zeros(T, dtype=torch.bool)
+            mask[start:start + length] = True
+        active[..., mask, int(j)] = float("nan")
+    return X
+
+
 class PriorDataset(IterableDataset):
     """Infinite stream of graph_scm batches (upstream ``PriorDataset(prior_type="graph_scm", n_jobs=1)``).
 
@@ -1316,7 +1361,7 @@ class PriorDataset(IterableDataset):
     def __init__(self, batch_size: int, batch_size_per_gp: int, min_features: int, max_features: int,
                  max_classes: int, min_seq_len: Optional[int], max_seq_len: int, log_seq_len: bool,
                  min_train_size: Union[int, float], max_train_size: Union[int, float], regression: bool,
-                 seq_len_per_gp: bool = True, config: PriorConfig = STAGE_CONFIG):
+                 seq_len_per_gp: bool = True, config: PriorConfig = STAGE_CONFIG, feature_budget: int = 0):
         super().__init__()
         assert min_features <= max_features, "Invalid feature range"
         validate_train_size_range(min_train_size, max_train_size)
@@ -1333,6 +1378,8 @@ class PriorDataset(IterableDataset):
         self.regression = regression
         self.seq_len_per_gp = seq_len_per_gp
         self.config = config
+        # >0: keep the expected row-embedding work T * C roughly constant by trading features for rows.
+        self.feature_budget = feature_budget
 
     @torch.no_grad()
     def generate_dataset(self, params: Dict[str, Any]) -> Tuple[Tensor, Tensor, Tensor]:
@@ -1346,6 +1393,7 @@ class PriorDataset(IterableDataset):
             X, d = delete_unique_features(X, d)
             if not (d > 0).all():
                 continue
+            X = inject_missing(X, int(d[0]), self.config)
             if not (self.regression or cls_sanity_check(X, y, params["train_size"])):
                 continue
             if should_filter(X[0], y[0], self.config, is_classif=not self.regression):
@@ -1371,11 +1419,15 @@ class PriorDataset(IterableDataset):
                 gp_seq_len = sample_seq_len(self.min_seq_len, self.max_seq_len, log=self.log_seq_len)
                 gp_train_size = sample_train_size(self.min_train_size, self.max_train_size, gp_seq_len)
                 gp_max_features = adjust_max_features(gp_seq_len, self.max_features)
+                if self.feature_budget:
+                    gp_max_features = min(gp_max_features, max(4, int(self.feature_budget / gp_seq_len)))
             else:
                 gp_seq_len, gp_train_size, gp_max_features = global_seq_len, global_train_size, self.max_features
 
             # the group is a single sub-group, which shares the number of features
-            gp_num_features = round(np.random.uniform(self.min_features, gp_max_features))
+            u = np.random.random() ** self.config.feature_count_power
+            gp_num_features = int(round(self.min_features + (gp_max_features - self.min_features) * u))
+            gp_num_features = max(1, min(gp_num_features, gp_max_features))
             for _ in range(actual_gp_size):
                 # Give binary decision boundaries substantial training coverage while
                 # retaining the full multiclass prior. All choices remain synthetic.
