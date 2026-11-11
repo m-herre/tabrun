@@ -26,6 +26,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
+from torch.nn.attention import SDPBackend, sdpa_kernel
 
 MAX_CLASSES = 20
 # ===== research-only inference knobs (env vars; defaults reproduce the historical evaluation) =====
@@ -54,8 +55,17 @@ _RESERVED_CORES = int(os.environ.get("TABRUN_RESERVED_CORES", "2") or 0)  # phys
 # signal on the frozen eval: a paired sweep on four checkpoints of the parent run measured r -1.0..-1.6 % when the
 # winsorisation is replaced by plain train-row standardisation (threshold -> inf). See proposal.md.
 _CLAMP = float(os.environ.get("TABRUN_CLAMP", "1e6") or 1e6)
+# Prediction-time column preprocessing (record 5), applied by ``predict`` before ``normalize``. Deterministic rules
+# for every task, from the train rows (and train labels) and ``col_types`` only:
+TE_MIN_LEVELS = 50  # binary tasks: categorical columns with >= this many train levels -> target encoding
+TE_SMOOTH = 10.0  # pseudo-count towards the train positive rate
+TE_FOLDS = 5  # train rows get out-of-fold encodings (row index mod TE_FOLDS); test rows use all train rows
+MISS_IND_MAX = 10  # missingness indicator columns: at most this many ...
+MISS_IND_MIN = 0.01  # ... of the columns whose train missing rate is within [MISS_IND_MIN, 1 - MISS_IND_MIN]
+ASINH_CATEGORICAL = False  # also apply the robust asinh to (not target-encoded) categorical code columns
 CONFIG = dict(num_classes=MAX_CLASSES, cell_dim=128, embed_layers=3, embed_heads=4, inducing_points=128,
-              group_size=3, frequencies=32, raw_features=True, readout_tokens=4, icl_dim=512, icl_layers=12, icl_heads=8)
+              group_size=3, frequencies=32, raw_features=True, readout_tokens=4, icl_dim=512, icl_layers=12, icl_heads=8,
+              cell_norm_affine=False)
 TINY = dict(cell_dim=16, embed_layers=1, inducing_points=8, frequencies=4, icl_dim=64, icl_layers=1, icl_heads=2)
 
 # ============================================================================================ model
@@ -90,63 +100,82 @@ class LogScale(nn.Module):
         return out if self.gate is None else out * (1 + self.gate(q).tanh())
 
 
-def rope(x: Tensor, theta: float = 100_000.0) -> Tensor:
-    """Rotary embedding over dim -3 (positions), split-half layout. x [..., S, H, hd]."""
-    hd = x.size(-1)
-    inv_freq = 1.0 / (theta ** (torch.arange(0, hd, 2, device=x.device, dtype=torch.float32) / hd))
-    freq = torch.arange(x.size(-3), device=x.device, dtype=torch.float32)[:, None] * inv_freq
-    sin, cos = freq.sin()[:, None].to(x.dtype), freq.cos()[:, None].to(x.dtype)
+def rope_table(n: int, hd: int, device, theta: float = 100_000.0) -> tuple[Tensor, Tensor]:
+    """sin, cos [n, 1, hd / 2] for positions 0..n-1 (fp32)."""
+    inv_freq = 1.0 / (theta ** (torch.arange(0, hd, 2, device=device, dtype=torch.float32) / hd))
+    freq = torch.arange(n, device=device, dtype=torch.float32)[:, None] * inv_freq
+    return freq.sin()[:, None], freq.cos()[:, None]
+
+
+def rope(x: Tensor, table: tuple[Tensor, Tensor] | None = None) -> Tensor:
+    """Rotary embedding over dim -3 (positions), split-half layout. x [..., S, H, hd]. ``table`` (from
+    ``rope_table``, at least S positions) is computed once per forward instead of once per block: inside the
+    compiled blocks sin/cos were otherwise recomputed for every element of q and k."""
+    sin, cos = table if table is not None else rope_table(x.size(-3), x.size(-1), x.device)
+    sin, cos = sin[: x.size(-3)].to(x.dtype), cos[: x.size(-3)].to(x.dtype)
     x1, x2 = x.chunk(2, -1)
     return torch.cat((x1 * cos - x2 * sin, x2 * cos + x1 * sin), -1)
 
 
-def attend(q: Tensor, k: Tensor, v: Tensor) -> Tensor:
-    """SDPA over [..., S, H, hd] with broadcast leading dims."""
+def attend(q: Tensor, k: Tensor, v: Tensor, efficient: bool = False) -> Tensor:
+    """SDPA over [..., S, H, hd] with broadcast leading dims. ``efficient``: the memory-efficient kernel, which is
+    faster than flash attention for the head size 32 of the cell blocks (same exact attention)."""
     batch = torch.broadcast_shapes(q.shape[:-3], k.shape[:-3])
     q, k, v = (t.expand(*batch, *t.shape[-3:]).reshape(-1, *t.shape[-3:]).transpose(1, 2) for t in (q, k, v))
-    o = F.scaled_dot_product_attention(q, k, v).transpose(1, 2)
+    if efficient and q.is_cuda:
+        with sdpa_kernel(SDPBackend.EFFICIENT_ATTENTION):
+            o = F.scaled_dot_product_attention(q, k, v).transpose(1, 2)
+    else:
+        o = F.scaled_dot_product_attention(q, k, v).transpose(1, 2)
     return o.reshape(*batch, *o.shape[-3:])
 
 
 class Block(nn.Module):
-    """Pre-norm cross-attention block: x = q + attn(norm(q), norm(kv)); x = x + mlp(x). QK RMS-normed per head."""
+    """Pre-norm cross-attention block: x = q + attn(norm(q), norm(kv)); x = x + mlp(x). QK RMS-normed per head.
 
-    def __init__(self, dim: int, heads: int, scale: LogScale | None = None, use_rope: bool = False):
+    ``affine=False`` (the cell blocks): the three pre-norms have no gain. Each feeds a linear layer, which can absorb
+    a per-channel gain, and the gain's weight-gradient reduction over every cell was ~10 % of the GPU step."""
+
+    def __init__(self, dim: int, heads: int, scale: LogScale | None = None, use_rope: bool = False,
+                 affine: bool = True, efficient_attention: bool = False):
         super().__init__()
-        self.heads, self.use_rope, self.scale = heads, use_rope, scale
-        self.q_norm, self.kv_norm = nn.RMSNorm(dim), nn.RMSNorm(dim)
+        self.heads, self.use_rope, self.scale, self.efficient = heads, use_rope, scale, efficient_attention
+        self.q_norm = nn.RMSNorm(dim, elementwise_affine=affine)
+        self.kv_norm = nn.RMSNorm(dim, elementwise_affine=affine)
         self.qkv = nn.Linear(dim, 3 * dim)
         self.out = nn.Linear(dim, dim)
-        self.mlp = nn.Sequential(nn.RMSNorm(dim), nn.Linear(dim, 2 * dim), nn.GELU(), nn.Linear(2 * dim, dim))
+        self.mlp = nn.Sequential(nn.RMSNorm(dim, elementwise_affine=affine), nn.Linear(dim, 2 * dim), nn.GELU(),
+                                 nn.Linear(2 * dim, dim))
         for lin in (self.out, self.mlp[-1]):
             nn.init.zeros_(lin.weight)
             nn.init.zeros_(lin.bias)
 
-    def forward(self, q: Tensor, kv: Tensor) -> Tensor:  # q [..., Q, D], kv [..., KV, D]
-        D, H = q.size(-1), self.heads
+    def forward(self, q: Tensor, kv: Tensor, table: tuple[Tensor, Tensor] | None = None) -> Tensor:
+        D, H = q.size(-1), self.heads  # q [..., Q, D], kv [..., KV, D]
         w_q, w_kv = self.qkv.weight.split([D, 2 * D])
         b_q, b_kv = self.qkv.bias.split([D, 2 * D])
         query = F.linear(self.q_norm(q), w_q, b_q).unflatten(-1, (H, D // H))
         key, value = F.linear(self.kv_norm(kv), w_kv, b_kv).unflatten(-1, (2 * H, D // H)).chunk(2, -2)
         if self.use_rope:
-            query, key = rope(query), rope(key)
+            query, key = rope(query, table), rope(key, table)
         query = F.rms_norm(query, (D // H,), eps=1e-6)
         key = F.rms_norm(key, (D // H,), eps=1e-6)
         if self.scale is not None:
             query = self.scale(query, kv.size(-2))
-        x = q + self.out(attend(query, key, value).flatten(-2))
+        x = q + self.out(attend(query, key, value, self.efficient).flatten(-2))
         return x + self.mlp(x)
 
 
 class InducedBlock(nn.Module):
     """Set-transformer ISAB: M learned points attend to the context, then the queries attend to the points."""
 
-    def __init__(self, dim: int, heads: int, points: int):
+    def __init__(self, dim: int, heads: int, points: int, affine: bool = True, efficient_attention: bool = False):
         super().__init__()
         self.inducing_points = nn.Parameter(torch.empty(points, dim))
         nn.init.trunc_normal_(self.inducing_points, std=0.02)
-        self.inducing = Block(dim, heads, scale=LogScale(heads, factor=_LS_FACTOR_COL or _LS_FACTOR))
-        self.output = Block(dim, heads)
+        self.inducing = Block(dim, heads, scale=LogScale(heads, factor=_LS_FACTOR_COL or _LS_FACTOR), affine=affine,
+                              efficient_attention=efficient_attention)
+        self.output = Block(dim, heads, affine=affine, efficient_attention=efficient_attention)
 
     def forward(self, q: Tensor, kv: Tensor) -> Tensor:
         return self.output(q, self.inducing(self.inducing_points, kv))
@@ -183,19 +212,20 @@ class CellEmbedding(nn.Module):
 
 class RowEmbedding(nn.Module):
     def __init__(self, num_classes, cell_dim, embed_layers, embed_heads, inducing_points, group_size, frequencies,
-                 readout_tokens, raw_features=False, **_):
+                 readout_tokens, raw_features=False, cell_norm_affine=True, **_):
         super().__init__()
         self.cell = CellEmbedding(cell_dim, group_size, frequencies, raw_features=raw_features)
         self.y_emb = nn.Embedding(num_classes, cell_dim)
         self.readout = nn.Parameter(torch.empty(readout_tokens, cell_dim))
         nn.init.trunc_normal_(self.readout, std=0.02)
         hd = cell_dim // embed_heads
-        self.col_blocks = nn.ModuleList(InducedBlock(cell_dim, embed_heads, inducing_points)
-                                        for _ in range(embed_layers))
+        self.col_blocks = nn.ModuleList(InducedBlock(cell_dim, embed_heads, inducing_points, affine=cell_norm_affine,
+                                                     efficient_attention=True) for _ in range(embed_layers))
         self.row_blocks = nn.ModuleList(Block(cell_dim, embed_heads,
                                               LogScale(embed_heads, hd, 64, cap=_CAP_ROW,
                                                        factor=_LS_FACTOR_ROW or _LS_FACTOR),
-                                              use_rope=True) for _ in range(embed_layers))
+                                              use_rope=True, affine=cell_norm_affine, efficient_attention=True)
+                                        for _ in range(embed_layers))
         self.norm = nn.RMSNorm(cell_dim)
 
     def forward(self, x: Tensor, y: Tensor) -> Tensor:  # x [B, R, C], y [B, n_train] -> [B, R, K * D]
@@ -204,12 +234,13 @@ class RowEmbedding(nn.Module):
         x = self.cell(x, n)
         x = torch.cat([x[:, :n] + self.y_emb(y)[:, :, None], x[:, n:]], 1)
         readout = self.readout.expand(B, R, K, -1)
+        table = rope_table(K + x.size(2), self.readout.size(1) // self.row_blocks[0].heads, x.device)
         for i, (col, row) in enumerate(zip(self.col_blocks, self.row_blocks)):
             xc = x.transpose(1, 2)  # [B, C, R, D]: columns attend over rows (through inducing points)
             xc = col(xc, xc[:, :, :n])
             x = torch.cat([readout, xc.transpose(1, 2)], 2)  # [B, R, K + C, D]: rows attend over their cells
             last = i == len(self.row_blocks) - 1
-            x = row(x[:, :, :K] if last else x, x)
+            x = row(x[:, :, :K] if last else x, x, table)
             readout, x = x[:, :, :K], x[:, :, K:]
         return self.norm(readout).flatten(-2)
 
@@ -249,6 +280,7 @@ class Model(nn.Module):
                 n_classes: int) -> Tensor:
         """The only call the eval harness makes: one forward pass, returns logits [n_test, n_classes]."""
         dev = next(self.parameters()).device
+        X_train, X_test = preprocess(X_train, y_train, X_test, col_types, n_classes)
         x = torch.from_numpy(np.concatenate([X_train, X_test])).to(dev, torch.float32)
         x = normalize(x, len(X_train), threshold=_CLAMP, impute=_IMPUTE)[None]
         y = torch.from_numpy(y_train).to(dev).long()[None]
@@ -260,6 +292,66 @@ class Model(nn.Module):
             present[torch.from_numpy(y_train).to(logits.device).long().unique()] = True
             logits = logits.masked_fill(~present[None], -1e4)
         return logits
+
+
+def _target_encode(key_tr: np.ndarray, y_tr: np.ndarray, key: np.ndarray, prior: float) -> np.ndarray:
+    """Smoothed positive rate of each key's level among (key_tr, y_tr); unseen levels get ``prior``."""
+    u, inv = np.unique(key_tr, return_inverse=True)
+    pos_sum = np.bincount(inv, weights=y_tr, minlength=len(u))
+    count = np.bincount(inv, minlength=len(u))
+    pos = np.clip(np.searchsorted(u, key), 0, len(u) - 1)
+    hit = u[pos] == key
+    return (np.where(hit, pos_sum[pos], 0.0) + TE_SMOOTH * prior) / (np.where(hit, count[pos], 0.0) + TE_SMOOTH)
+
+
+def preprocess(X_train: np.ndarray, y_train: np.ndarray, X_test: np.ndarray, col_types: np.ndarray,
+               n_classes: int) -> tuple[np.ndarray, np.ndarray]:
+    """Column rules that close the largest gaps between the frozen eval tables and the synthetic prior:
+
+    * high-cardinality categoricals (binary tasks): out-of-fold target encoding. The prior has <= 9 levels, and an
+      ordinal code of thousands of levels (amazon, kickstarter, emscad, ...) is noise to the model;
+    * numeric columns: asinh((x - median) / (IQR / 1.349)). The prior clamps every column at 4 sigma, while the
+      eval has tails up to 100 sigma (bankruptcy ratios, counts) that squash the rest of a standardised column;
+    * missingness indicators for up to ``MISS_IND_MAX`` columns: the prior never emits NaN and ``normalize``
+      imputes the train mean, which erases informative missingness (e.g. homeq);
+    * date columns are dropped: in temporal splits the test dates lie outside the train range.
+
+    Uses only the train rows, the train labels and ``col_types``; test rows stay independent of each other."""
+    X = np.concatenate([X_train, X_test]).astype(np.float64)
+    n, ct = len(X_train), np.asarray(col_types)
+    y = np.asarray(y_train).astype(np.float64)
+    keep = ct != 2
+    extra = []
+    for j in range(X.shape[1]):
+        col = X[:, j]
+        valid = col[:n][~np.isnan(col[:n])]
+        if ct[j] == 1 and n_classes == 2 and len(np.unique(valid)) >= TE_MIN_LEVELS:
+            key = np.where(np.isnan(col), -1e30, col)  # missing is a level of its own
+            prior = float(y.mean())
+            te = np.empty(len(col))
+            te[n:] = _target_encode(key[:n], y, key[n:], prior)
+            fold = np.arange(n) % TE_FOLDS
+            for f in range(TE_FOLDS):
+                m = fold == f
+                te[:n][m] = _target_encode(key[:n][~m], y[~m], key[:n][m], prior)
+            X[:, j] = te
+        elif (ct[j] != 1 or ASINH_CATEGORICAL) and len(valid) > 2:
+            med = np.median(valid)
+            q75, q25 = np.percentile(valid, [75, 25])
+            scale = (q75 - q25) / 1.349
+            if scale <= 0:
+                scale = np.mean(np.abs(valid - med)) * 1.2533 or 1.0
+            X[:, j] = np.arcsinh((col - med) / scale)
+    miss = np.isnan(X[:n]).mean(0)
+    cand = np.where((miss >= MISS_IND_MIN) & (miss <= 1 - MISS_IND_MIN))[0]
+    cand = cand[np.argsort(np.abs(miss[cand] - 0.5), kind="stable")][:MISS_IND_MAX]
+    extra = [np.isnan(X[:, j]).astype(np.float64) for j in np.sort(cand)]
+    if extra:
+        X = np.concatenate([X, np.stack(extra, 1)], 1)
+        keep = np.concatenate([keep, np.ones(len(extra), dtype=bool)])
+    if keep.any():
+        X = X[:, keep]
+    return X[:n].astype(np.float32), X[n:].astype(np.float32)
 
 
 def normalize(x: Tensor, n_train: int, threshold: float = 4.0, clip: float = 100.0,
@@ -405,7 +497,9 @@ class CapturedMuon(Muon):
                 group['lr'] = lr
             torch.cuda.synchronize()
             self.graph = torch.cuda.CUDAGraph()
-            with torch.cuda.graph(self.graph):
+            # thread_local: the DataLoader's pin-memory thread keeps allocating pinned host memory meanwhile, which
+            # would invalidate a capture in the default global mode.
+            with torch.cuda.graph(self.graph, capture_error_mode="thread_local"):
                 super().step()
             for p,g in zip(params,grads):
                 p.grad = g
@@ -442,12 +536,18 @@ class StepBatches(torch.utils.data.IterableDataset):
     the DataLoader returns workers round-robin, i.e. in step order.
 
     ``replay`` = (stage-1, long-phase) micro-batches per step that are GPU-side views of recent fresh batches
-    (``augment``); only the rest of the step's datasets are generated by the CPU prior."""
+    (``augment``); only the rest of the step's datasets are generated by the CPU prior.
 
-    def __init__(self, batch_size: int, seed: int, rank: int, start: int, group: int = 4, replay=(0, 0)):
+    The group shapes (rows, train rows, features) of step s come from (seed, s) alone, so every rank gets the same
+    shapes and the same work in a step: with per-rank shapes, the rank with the smaller tables waited for the other
+    one in the gradient all-reduce. The datasets themselves stay per rank. Each item is the step's list of
+    micro-batches, made contiguous here so that the pinned host-to-device copies run asynchronously."""
+
+    def __init__(self, batch_size: int, seed: int, rank: int, start: int, group: int = 4, replay=(0, 0),
+                 micro: int = 8):
         super().__init__()
         self.batch_size, self.seed, self.rank, self.start, self.group = batch_size, seed, rank, start, group
-        self.replay = replay
+        self.replay, self.micro = replay, micro
 
     def __iter__(self):
         from prior import STAGE_CONFIG, STAGES, PriorDataset
@@ -475,7 +575,23 @@ class StepBatches(torch.utils.data.IterableDataset):
                                           max_classes=MAX_CLASSES, regression=False, config=STAGE_CONFIG,
                                           batch_size_per_gp=self.group,
                                           feature_budget=_FEATURE_BUDGET if long_phase else 0))
-            yield dataset.get_batch()
+            rng = np.random.default_rng(np.random.SeedSequence([self.seed, 7_777_777, step]))
+            n_groups = math.ceil(dataset.batch_size / min(dataset.batch_size_per_gp, dataset.batch_size))
+            yield to_micro(dataset.get_batch(shapes=dataset.sample_group_shapes(rng, n_groups)), self.micro)
+
+
+def to_micro(batch, micro: int) -> list:
+    """The step's prior batch as contiguous micro-batches (X [m, T, max(2, d_max)], y [m, T], d [m], T, n). Clamp
+    the feature count to >= 2: a size-1 dimension triggers dynamo's 0/1 specialisation, and the first micro-batch
+    with one active feature would force a full recompile mid-run."""
+    X, y, d, seq_lens, train_sizes = (t.to_padded_tensor(0.0) if t.is_nested else t for t in batch)
+    m = micro if int(seq_lens.max()) == 1024 else min(micro, 8)
+    out = []
+    for Xm, ym, dm, Tm, nm in zip(*(t.split(m) for t in (X, y, d, seq_lens, train_sizes))):
+        assert (Tm == Tm[0]).all() and (nm == nm[0]).all(), "a micro-batch must not span prior groups"
+        T, n = int(Tm[0]), int(nm[0])  # a micro-batch shares sequence length and train size
+        out.append((Xm[:, :T, : max(2, int(dm.max()))].contiguous(), ym[:, :T].contiguous(), dm.clone(), T, n))
+    return out
 
 
 @torch.no_grad()
@@ -540,8 +656,8 @@ def _lower_priority(_worker_id: int) -> None:
 
 
 def make_stream(batch_size: int, seed: int, rank: int, start: int, workers: int, group: int = 4,
-                prefetch: int = 2, replay=(0, 0)):
-    data = StepBatches(batch_size, seed, rank, start, group, replay)
+                prefetch: int = 2, replay=(0, 0), micro: int = 8):
+    data = StepBatches(batch_size, seed, rank, start, group, replay, micro)
     if workers == 0:
         return iter(data)
     return iter(torch.utils.data.DataLoader(data, batch_size=None, num_workers=workers, prefetch_factor=prefetch,
@@ -662,16 +778,12 @@ def main() -> None:
         os.environ["TORCHINDUCTOR_CACHE_DIR"] = os.path.join(cache_root, "inductor")
         os.environ["TRITON_CACHE_DIR"] = os.path.join(cache_root, "triton")
         torch._dynamo.config.optimize_ddp = False
-        model = torch.compile(model, dynamic=True, options={"shape_padding": False})
-    if ddp:
-        model = nn.parallel.DistributedDataParallel(model, device_ids=[device],
-                                                    bucket_cap_mb=args.ddp_bucket_mb,
-                                                    gradient_as_bucket_view=True,
-                                                    static_graph=args.ddp_static)
-        if args.ddp_compress != "none":
-            from torch.distributed.algorithms.ddp_comm_hooks import default_hooks as ddp_hooks
-            hook = ddp_hooks.bf16_compress_hook if args.ddp_compress == "bf16" else ddp_hooks.fp16_compress_hook
-            model.register_comm_hook(state=None, hook=hook)
+        # Regional compilation: every attention block and the cell embedding is compiled on its own (blocks of the
+        # same structure share the compiled code). It compiles in about half the time of the whole model and its
+        # steps are faster; the glue between the blocks stays eager.
+        for m in raw.modules():
+            if isinstance(m, (Block, CellEmbedding)):
+                m.compile(dynamic=True, options={"shape_padding": False})
     if master:
         print(f"phase: model+opt ready {time.time() - t0:.1f}s", flush=True)
     # Replay: of the rank's per-step datasets, ``replay`` micro-batches are GPU-augmented views of recent fresh
@@ -682,11 +794,36 @@ def main() -> None:
     per_rank = args.batch_size // world
     replays = tuple(min(r, per_rank // max(args.group_size, args.micro_batch_size) - 1)
                     for r in (args.replay, args.replay_long))
-    stream = make_stream(per_rank, args.seed, rank, start, args.workers, args.group_size, args.prefetch, replays)
+    stream = make_stream(per_rank, args.seed, rank, start, args.workers, args.group_size, args.prefetch, replays,
+                         args.micro_batch_size)
     replay_src = []
     if master:
         print(f"phase: prior stream spawned {time.time() - t0:.1f}s", flush=True)
     amp = torch.autocast("cuda", dtype=torch.bfloat16) if "cuda" in device else nullcontext()
+    if args.compile and "cuda" in device:
+        # Compile (forward and backward) on a synthetic micro-batch while the prior workers start and fill their
+        # queues: the regions are shape-generic (dynamic=True), so the real batches reuse them. Parameters,
+        # optimizer state and the global RNG are untouched, and the gradients are dropped before DDP is attached.
+        gen = torch.Generator(device=device)
+        gen.manual_seed(1234567)
+        Xw = torch.randn(args.micro_batch_size, 1000, 37, device=device, generator=gen)
+        yw = torch.randint(0, 2, (args.micro_batch_size, 1000), device=device, generator=gen)
+        with amp:
+            lw = F.cross_entropy(raw(Xw, yw[:, :601]).flatten(0, 1).float(), yw[:, 601:].flatten())
+        lw.backward()
+        raw.zero_grad(set_to_none=True)
+        torch.cuda.synchronize()
+        if master:
+            print(f"phase: warmup compile done {time.time() - t0:.1f}s", flush=True)
+    if ddp:
+        model = nn.parallel.DistributedDataParallel(model, device_ids=[device],
+                                                    bucket_cap_mb=args.ddp_bucket_mb,
+                                                    gradient_as_bucket_view=True,
+                                                    static_graph=args.ddp_static)
+        if args.ddp_compress != "none":
+            from torch.distributed.algorithms.ddp_comm_hooks import default_hooks as ddp_hooks
+            hook = ddp_hooks.bf16_compress_hook if args.ddp_compress == "bf16" else ddp_hooks.fp16_compress_hook
+            model.register_comm_hook(state=None, hook=hook)
     saver = Saver()
     stop_file = os.path.join(args.out, "STOP")  # written by eval/watch.py once r <= target
     if master:
@@ -707,26 +844,16 @@ def main() -> None:
             g["lr"] = args.lr * lr_factor(step, args.steps, 0.01 * args.steps, args.lr)
         model.train()
         t_batch = time.time()
-        X, y, d, seq_lens, train_sizes = (t.to_padded_tensor(0.0) if t.is_nested else t for t in next(stream))
+        batch = next(stream)  # the step's micro-batches, pinned
         wait = time.time() - t_batch
         t_prof = [wait, 0.0, 0.0, 0.0, 0.0, 0.0]
         if master and step == start:
             print(f"phase: first prior batch {time.time() - t0:.1f}s (waited {time.time() - t_batch:.1f}s)"
-                  f" d={d.tolist()}", flush=True)
-        micro = list(zip(*(t.split(args.micro_batch_size if int(seq_lens.max()) == 1024
-                                   else min(args.micro_batch_size, 8))
-                           for t in (X, y, d, seq_lens, train_sizes))))
-        t_prof[1] = time.time() - t_batch - wait
-        fresh = []
-        for X, y, d, T, n in micro:
-            assert (T == T[0]).all() and (n == n[0]).all(), "a micro-batch must not span prior groups"
-            T, n = T[0].item(), n[0].item()  # a micro-batch shares sequence length and train size
-            # Clamp the feature count to >= 2: a size-1 dimension triggers dynamo's 0/1 specialisation,
-            # and the first micro-batch with one active feature would force a full recompile mid-run.
-            tt = time.time()
-            fresh.append((X[:, :T, : max(2, d.max().item())].to(device, non_blocking=True),
-                          y[:, :T].to(device, non_blocking=True).long(), d.to(device, non_blocking=True), n))
-            t_prof[2] += time.time() - tt
+                  f" d={torch.cat([m[2] for m in batch]).tolist()}", flush=True)
+        tt = time.time()
+        fresh = [(X.to(device, non_blocking=True), y.to(device, non_blocking=True).long(),
+                  d.to(device, non_blocking=True), n) for X, y, d, _, n in batch]
+        t_prof[2] = time.time() - tt
         replay = replays[is_long_phase(step)]
         if replay:
             gen = torch.Generator(device=device)

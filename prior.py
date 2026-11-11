@@ -1464,10 +1464,35 @@ class PriorDataset(IterableDataset):
                 continue
             return X.squeeze(0), y.squeeze(0), d.squeeze(0)
 
+    def sample_group_shapes(self, rng, num_gps: int) -> List[Tuple[int, int, int, int]]:
+        """(seq_len, train_size, max_features, num_features) per group from ``rng`` (a numpy Generator): the same
+        distribution as the inline draws of ``get_batch``. Used to give every rank the same shapes in a step."""
+        out = []
+        for _ in range(num_gps):
+            if self.min_seq_len is None:
+                seq_len = self.max_seq_len
+            elif self.log_seq_len:
+                lo, hi = math.log(self.min_seq_len), math.log(self.max_seq_len)
+                seq_len = int(math.exp(lo + (hi - lo) * rng.random()))
+            else:
+                seq_len = int(rng.integers(self.min_seq_len, self.max_seq_len))
+            if isinstance(self.min_train_size, float):
+                train_size = int(seq_len * rng.uniform(self.min_train_size, self.max_train_size))
+            else:
+                train_size = int(rng.integers(self.min_train_size, self.max_train_size))
+            max_f = adjust_max_features(seq_len, self.max_features)
+            if self.feature_budget:
+                max_f = min(max_f, max(4, int(self.feature_budget / seq_len)))
+            u = rng.random() ** self.config.feature_count_power
+            nf = max(1, min(int(round(self.min_features + (max_f - self.min_features) * u)), max_f))
+            out.append((seq_len, train_size, max_f, nf))
+        return out
+
     @torch.no_grad()
-    def get_batch(self, batch_size: Optional[int] = None) -> Tuple[Tensor, Tensor, Tensor, Tensor, Tensor]:
+    def get_batch(self, batch_size: Optional[int] = None, shapes=None) -> Tuple[Tensor, Tensor, Tensor, Tensor, Tensor]:
         """Returns (X, y, d, seq_lens, train_sizes); X and y are nested tensors when seq_len_per_gp=True,
-        else (B, T, H) and (B, T)."""
+        else (B, T, H) and (B, T). ``shapes``: optional per-group (seq_len, train_size, max_features,
+        num_features) that replace the group draws."""
         batch_size = batch_size or self.batch_size
         size_per_gp = min(self.batch_size_per_gp, batch_size)
         num_gps = math.ceil(batch_size / size_per_gp)
@@ -1479,7 +1504,9 @@ class PriorDataset(IterableDataset):
 
         for gp_idx in range(num_gps):
             actual_gp_size = min(size_per_gp, batch_size - gp_idx * size_per_gp)
-            if self.seq_len_per_gp:
+            if shapes is not None:
+                gp_seq_len, gp_train_size, gp_max_features, gp_num_features = shapes[gp_idx]
+            elif self.seq_len_per_gp:
                 gp_seq_len = sample_seq_len(self.min_seq_len, self.max_seq_len, log=self.log_seq_len)
                 gp_train_size = sample_train_size(self.min_train_size, self.max_train_size, gp_seq_len)
                 gp_max_features = adjust_max_features(gp_seq_len, self.max_features)
@@ -1489,9 +1516,10 @@ class PriorDataset(IterableDataset):
                 gp_seq_len, gp_train_size, gp_max_features = global_seq_len, global_train_size, self.max_features
 
             # the group is a single sub-group, which shares the number of features
-            u = np.random.random() ** self.config.feature_count_power
-            gp_num_features = int(round(self.min_features + (gp_max_features - self.min_features) * u))
-            gp_num_features = max(1, min(gp_num_features, gp_max_features))
+            if shapes is None:
+                u = np.random.random() ** self.config.feature_count_power
+                gp_num_features = int(round(self.min_features + (gp_max_features - self.min_features) * u))
+                gp_num_features = max(1, min(gp_num_features, gp_max_features))
             for _ in range(actual_gp_size):
                 # Give binary decision boundaries substantial training coverage while
                 # retaining the full multiclass prior. All choices remain synthetic.
