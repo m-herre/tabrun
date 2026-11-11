@@ -55,6 +55,7 @@ eval in the shortest end-to-end time on 2x RTX PRO 6000.
 | 2 | **1.42 h** (5,117 s) | 1.23 h / 7,000; 1.73 h / 9,750; 1.31 h / 7,500 | Binary-enriched graph_scm prior, 12k cosine schedule at LR 0.0012, BF16 Muon products with FP32 weights/momentum; 24% less time, Welch p = 0.04275 | 2026-10-17 | `records/20261017_r2` |
 | 3 | **0.94 h** (3,376 s) | 0.97 h / 7,000; 0.84 h / 6,250; 1.00 h / 7,250 | Found by an automated LLM-agent search: three-layer embedding, feature-count power 2, long-context prior for steps 2000..3499 (log-uniform 512..4096 rows, row-feature budget 105k), micro-batch 8, 44 workers/rank, 200 MB DDP bucket, train-column imputation; 34% less time, Welch p = 0.0405 | 2026-10-19 | `records/20261019_r3` |
 | 4 | **0.65 h** (2,330 s) | 0.54 h / 4,750; 0.71 h / 6,250; 0.68 h / 6,000 | Found by an automated LLM-agent search: raw-value cell shortcut (clipped + signed-log1p values next to the Fourier embedding), CUDA-graph Muon, long-context phase extended to steps 2000..6499, less sklearn overhead in the prior filter, BF16 8 MB DDP buckets, no per-step host sync, replay; 31% less time, Welch p = 0.0075 | 2026-10-30 | `records/20261030_r4` |
+| 5 | **0.34 h** (1,211 s) | 0.26 h / 3,000; 0.36 h / 4,250; 0.39 h / 4,500 | Prediction-time column rules (out-of-fold target encoding of high-cardinality categoricals on binary tasks, robust asinh of numeric columns, up to 10 missingness indicators, no date columns), 5k cosine schedule, rank-balanced prior shapes, regional + warm-up compilation, RoPE table once per forward, memory-efficient attention in the cell blocks, asynchronous pinned micro-batches; 48% less time, Welch p = 0.0055 | 2026-11-11 | `records/20261111_r5` |
 
 ## Run
 
@@ -66,31 +67,62 @@ python eval/metrics.py runs/NAME [--prev records/OLD]  # record check
 sbatch slurm/eval.sbatch CKPT                       # eval any checkpoint
 ```
 
-To reproduce record 4 with a fresh run name (the record settings are the defaults in `train.py`):
+To reproduce record 5 with a fresh run name (the record settings are the defaults in `train.py`; the watcher
+reads the eval data from `$TABRUN_DATA`):
 
 ```bash
-bash slurm/record.sh NAME "0 1 2" --steps 12000
+bash slurm/record.sh NAME "0 1 2" --steps 5000
 ```
 
-Record 4 comes from an automated LLM-agent search, seeded from record 3
-via the round's systems base (round 2 node n001). Changes against record 3:
+Changes in record 5 against record 4:
 
-- Model: a non-periodic raw-value shortcut. For the cells the Fourier embedding groups, values clipped to
-  [-10, 10] and signed `log1p` values are projected into the cell representation by a zero-initialised 128x6
-  matrix (768 parameters, no extra init RNG).
-- Optimizer: the local Muon update is captured in a CUDA graph after two eager steps (LR is a device scalar).
-  FP32 weights/momentum and BF16 Newton-Schulz products stay.
-- Prior: the long-context phase (log-uniform 512..4096 rows, 105k row-feature budget) runs for steps 2000..6499
-  instead of 2000..3499. The prior's CPU cost drops without changing its distribution: sklearn parameter
-  validation is skipped and constructor signatures are cached in the predictability filter.
-- Systems: two physical cores kept free of prior workers, BF16 8 MB DDP buckets, no per-step host
-  synchronisation, no unused second EMA, prefetch 2, batch replay.
+- **Prediction-time column rules.** `Model.predict` runs `preprocess` before the prior's standardisation. The
+  rules are deterministic, the same for every task, and use only the train rows, the train labels and
+  `col_types`; test rows stay independent of each other.
+  - Binary tasks: a categorical column with at least 50 train levels becomes an out-of-fold smoothed target
+    encoding (pseudo-count 10 towards the train positive rate; train rows are encoded from the other folds of a
+    5-fold split by row index, test rows from all train rows; missing is a level of its own). The prior emits
+    at most 9 levels, so ordinal codes over thousands of levels (amazon, kickstarter, ...) were noise.
+  - Numeric columns: `asinh((x - median) / (IQR / 1.349))`, with a MAD fallback. The eval has tails of up to
+    ~100 standard deviations; the prior (clamped at 4 sigma) never shows them, and after standardisation they
+    squash the rest of the column.
+  - Indicator columns for up to 10 columns with a train missing rate in [1%, 99%], most balanced first. The prior
+    never emits NaN, and the train-mean imputation erased informative missingness.
+  - Date columns are dropped: in temporal splits the test dates lie outside the train range.
 
-Global batch 64, micro-batch 8, LR 0.0012, 12,000-step cosine, EMA 0.995 and one forward pass of the EMA model at
-prediction are unchanged. The three-seed Welch p-value against record 3 is 0.0075. The root `train.py` and
-`prior.py` are byte-identical to every seed's archived `code/` copies (`code_sha256` 9120b92fb9b8e498); launch
-metadata names commit `750bb2a` with these files uncommitted on top. The H200 search scores are proxies only;
-the record times are from the official 2x RTX PRO 6000 run `runs/mix2_n003`.
+  On the six record-4 bracket checkpoints, these rules alone lower r from 0.999 to 0.975 (paired, -2.4%).
+- **Schedule.** A 5,000-step cosine instead of 12,000 steps. Record 4 crossed with the LR still at 47-67% of its
+  peak; the shorter schedule anneals before the crossing. In dry runs of this code (same seed, same data
+  stream), seed 1 crossed at step 5,250 with 12,000 steps and at 4,000 with 6,000; seed 0 at 3,750 with 12,000
+  and 3,500 with 5,000.
+- **Throughput.** The model, its numerics and the prior distribution are unchanged. Steps take 0.27 s before the
+  long-context phase and 0.31 s in it (record 4: 0.36 s and 0.41 s), and the first step comes at ~70 s (record
+  4: ~115 s).
+  - Rank-balanced prior shapes: the group shapes (rows, train rows, features) of step s are drawn from
+    `(seed, s)` alone, so both ranks get the same work in each step; their datasets stay different. Before, the
+    rank with the smaller tables waited in the gradient all-reduce (about -18% step time).
+  - Regional compilation: each attention `Block` and the `CellEmbedding` are compiled on their own
+    (`dynamic=True`), and a forward/backward pass on a synthetic micro-batch compiles them while the prior
+    workers start.
+  - The RoPE table is computed once per forward instead of in every row block (-3.7% step time).
+  - Memory-efficient SDPA in the cell blocks (head dim 32), where it beats flash attention (-1.4%).
+  - The workers yield contiguous micro-batches, copied asynchronously from pinned memory (-0.7%).
+  - The CUDA-graph Muon capture uses `capture_error_mode="thread_local"`, because the pin-memory thread
+    allocates while the graph is captured.
+
+The model (27.0M parameters), the prior, global batch 64, micro-batch 8, LR 0.0012, EMA 0.995 and one forward pass
+of the EMA model at prediction are unchanged. Tried and dropped: weightless RMSNorm in the cell blocks (2.4% faster
+steps but 1-3% worse r per step), a 256..1024-row first phase, asinh in the training prior, one-hot categoricals,
+feature selection, a logit temperature and a context cap at prediction. The three-seed Welch p-value against
+record 4 is 0.0055. The H200 dry runs are proxies only; the record times are from the official 2x RTX PRO 6000
+run `runs/r5` (commit `62247c6`, `code_sha256` 564567722fbd2fa6, identical to the root `train.py` and `prior.py`).
+The watcher of that run got a GPU only after training, so every seed trained the full 5,000 steps; the crossing
+times come from the snapshot clock and do not depend on when the watcher ran.
+
+Record 4 (found by an automated LLM-agent search) added a raw-value cell shortcut (clipped and signed-log1p values next
+to the Fourier embedding), CUDA-graph Muon, the long-context phase for steps 2000..6499, a cheaper prior filter,
+BF16 8 MB DDP buckets, no per-step host synchronisation and batch replay, with a 12,000-step cosine; see its
+commit.
 
 Record 3 (found by an automated LLM-agent search) added a three-layer cell embedding, feature-count power 2, the long-context
 phase for steps 2000..3499, micro-batch 8, 44 workers/rank and train-column imputation; see its commit.
