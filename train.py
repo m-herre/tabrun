@@ -14,6 +14,12 @@ Record 5 (see README): ``predict`` applies deterministic column rules first (``p
 high-cardinality categoricals, robust asinh, missingness indicators, no date columns); training is faster through
 rank-balanced prior shapes, regional + warm-up compilation, a cached RoPE table, memory-efficient attention in the
 cell blocks and asynchronous micro-batch copies.
+
+Record 6 (see README): progressive column resolution. In the first half of the cosine a wide table gets one cell
+token per 2-3 columns (``stride_bounds``, ``--stride-until``), which makes those steps ~1.5x cheaper; the second
+half and every prediction use one token per column. Batch 32 (twice the updates per dataset), the long-context
+prior phase from a quarter of the schedule to its end, half of every step's datasets are replayed views, and a
+run that has not crossed by the end of the 8000-step cosine continues with restart cycles (``lr_factor``).
 """
 from __future__ import annotations
 
@@ -51,7 +57,7 @@ _SEQ_MAX = int(os.environ.get("TABRUN_SEQ_MAX", "4096") or 0)
 _SEQ_LOG = os.environ.get("TABRUN_SEQ_LOG", "1") == "1"
 _FEATURE_BUDGET = int(os.environ.get("TABRUN_FEATURE_BUDGET", "105000") or 0)
 _PRIOR_SWITCH = int(os.environ.get("TABRUN_PRIOR_SWITCH", "2000") or 0)
-_PRIOR_SWITCH_END = int(os.environ.get("TABRUN_PRIOR_SWITCH_END", "6500") or 0)
+_PRIOR_SWITCH_END = int(os.environ.get("TABRUN_PRIOR_SWITCH_END", "0") or 0)
 _TF_MIN = float(os.environ.get("TABRUN_TRAIN_FRAC_MIN", "0") or 0)
 _TF_MAX = float(os.environ.get("TABRUN_TRAIN_FRAC_MAX", "0") or 0)
 _WORKER_NICE = int(os.environ.get("TABRUN_WORKER_NICE", "0") or 0)
@@ -69,7 +75,8 @@ MISS_IND_MAX = 10  # missingness indicator columns: at most this many ...
 MISS_IND_MIN = 0.01  # ... of the columns whose train missing rate is within [MISS_IND_MIN, 1 - MISS_IND_MIN]
 ASINH_CATEGORICAL = False  # also apply the robust asinh to (not target-encoded) categorical code columns
 CONFIG = dict(num_classes=MAX_CLASSES, cell_dim=128, embed_layers=3, embed_heads=4, inducing_points=128,
-              group_size=3, frequencies=32, raw_features=True, readout_tokens=4, icl_dim=512, icl_layers=12, icl_heads=8)
+              group_size=3, frequencies=32, raw_features=True, readout_tokens=4, icl_dim=512, icl_layers=12, icl_heads=8,
+              stride_bounds=(16, 48))  # training-only token stride of wide tables, see RowEmbedding.forward
 TINY = dict(cell_dim=16, embed_layers=1, inducing_points=8, frequencies=4, icl_dim=64, icl_layers=1, icl_heads=2)
 
 # ============================================================================================ model
@@ -193,12 +200,12 @@ class CellEmbedding(nn.Module):
         # Start exactly at the Fourier-only model without consuming initialization RNG.
         self.raw_weight = nn.Parameter(torch.zeros(dim, 2 * group_size)) if raw_features else None
 
-    def forward(self, x: Tensor, n_train: int) -> Tensor:  # x [B, R, C] -> [B, R, C, D]
-        C, G = x.size(-1), self.group_size
+    def forward(self, x: Tensor, n_train: int, idx: Tensor) -> Tensor:
+        """x [B, R, C] -> [B, R, C', D]; ``idx`` [C', G] (``group_index``) are the columns of every token."""
+        G = self.group_size
         missing = x.isnan()
         mean = x[:, :n_train].nanmean(1, keepdim=True).nan_to_num(0.0)
         x = torch.where(missing, mean, x)
-        idx = (torch.arange(C, device=x.device)[:, None] + 2 ** torch.arange(G, device=x.device) - 1) % C
         grouped = x[..., idx].float()
         phase = grouped.unsqueeze(-1) * self.num_freq  # [B, R, C, G, F]
         fourier = torch.cat([phase.sin(), phase.cos()], -1).sum(-2)  # one projection per group member, summed
@@ -209,10 +216,21 @@ class CellEmbedding(nn.Module):
         return out + self.nan_lin(missing[..., idx].to(out.dtype))
 
 
+def group_index(C: int, G: int, bounds, device) -> Tensor:
+    """Columns of every cell token, [C', G]. Stride 1 (one token per column, grouped with the columns at offsets
+    1, 3, ...) up to ``bounds[0]`` columns; wider tables get one token per 2 columns (up to ``bounds[1]``) or per 3
+    columns (offsets 0, 1, 2: a partition), which divides the cost of the row embedding by the stride. An empty
+    ``bounds`` is one token per column for every width (the layout of records 0-5, and of every prediction)."""
+    stride = 1 + sum(C > b for b in bounds) if bounds else 1
+    offs = torch.arange(G, device=device) if stride >= 3 else 2 ** torch.arange(G, device=device) - 1
+    return (torch.arange(0, C, stride, device=device)[:, None] + offs) % C
+
+
 class RowEmbedding(nn.Module):
     def __init__(self, num_classes, cell_dim, embed_layers, embed_heads, inducing_points, group_size, frequencies,
-                 readout_tokens, raw_features=False, **_):
+                 readout_tokens, raw_features=False, stride_bounds=(), **_):
         super().__init__()
+        self.stride_bounds = tuple(stride_bounds or ())
         self.cell = CellEmbedding(cell_dim, group_size, frequencies, raw_features=raw_features)
         self.y_emb = nn.Embedding(num_classes, cell_dim)
         self.readout = nn.Parameter(torch.empty(readout_tokens, cell_dim))
@@ -230,7 +248,13 @@ class RowEmbedding(nn.Module):
     def forward(self, x: Tensor, y: Tensor) -> Tensor:  # x [B, R, C], y [B, n_train] -> [B, R, K * D]
         B, R, _ = x.shape
         n, K = y.size(1), self.readout.size(0)
-        x = self.cell(x, n)
+        # Training-only token stride: a wide table gets one cell token per 2-3 columns while training (each token
+        # still embeds its group of columns, and the prior and the replay views shuffle the columns), which makes
+        # the column and row attention of such a step ~1.5x cheaper. Prediction always gives every column its
+        # token: a model trained on the coarse tokens scores 1.5-4 % better with all of them than with the
+        # stride, and after ``--stride-until`` training uses all of them as well (main sets stride_bounds = ()).
+        idx = group_index(x.size(2), self.cell.group_size, self.stride_bounds if self.training else (), x.device)
+        x = self.cell(x, n, idx)
         x = torch.cat([x[:, :n] + self.y_emb(y)[:, :, None], x[:, n:]], 1)
         readout = self.readout.expand(B, R, K, -1)
         table = rope_table(K + x.size(2), self.readout.size(1) // self.row_blocks[0].heads, x.device)
@@ -511,7 +535,16 @@ class CapturedMuon(Muon):
         self.graph.replay()
 
 
-def lr_factor(step: int, total: int, warmup: float, lr: float, lr_end: float = 1e-7) -> float:
+def lr_factor(step: int, total: int, warmup: float, lr: float, lr_end: float = 1e-7, restart: int = 0,
+              restart_lr: float = 0.0) -> float:
+    """Warm-up and cosine over ``total`` steps. A run that is still going after them (it has not crossed the
+    target: the watcher stops a run at its crossing) gets further cosine cycles of ``restart`` steps each from
+    ``restart_lr * lr``, entered over 100 steps: more data at a useful learning rate and another annealing. On
+    a run that had settled at r = 0.999 after 8000 steps, one such cycle of 3000 steps ended at r = 0.985."""
+    if restart and step >= total:
+        s = (step - total) % restart
+        peak = restart_lr * lr * min(1.0, (s + 1) / 100)
+        return (lr_end + max(peak - lr_end, 0.0) * 0.5 * (1 + math.cos(math.pi * min(s / restart, 1.0)))) / lr
     if step < warmup:
         return step / max(1.0, warmup)
     progress = (step - warmup) / max(1.0, total - warmup)
@@ -521,7 +554,7 @@ def lr_factor(step: int, total: int, warmup: float, lr: float, lr_end: float = 1
 
 # ============================================================================================ training
 
-SCHEDULE_ARGS = ("steps", "batch_size", "micro_batch_size", "lr", "clip", "seed", "tiny", "muon_bf16", "train_query_cap", "muon_graph")
+SCHEDULE_ARGS = ("steps", "batch_size", "micro_batch_size", "lr", "clip", "seed", "tiny", "muon_bf16", "train_query_cap", "muon_graph", "stride_until", "restart_steps", "restart_lr", "restart_cycles")
 
 
 def is_long_phase(step: int) -> bool:
@@ -534,19 +567,20 @@ class StepBatches(torch.utils.data.IterableDataset):
     same for any worker count and a resume at step s continues it exactly. Worker w makes steps s0 + w + k * W, and
     the DataLoader returns workers round-robin, i.e. in step order.
 
-    ``replay`` = (stage-1, long-phase) micro-batches per step that are GPU-side views of recent fresh batches
-    (``augment``); only the rest of the step's datasets are generated by the CPU prior.
+    ``fresh`` = (stage-1, long-phase) prior groups per step that the CPU prior generates; it may be fractional
+    (0.5 = a group every second step). The training loop fills the rest of the step with GPU-side views of recent
+    fresh micro-batches (``augment``).
 
     The group shapes (rows, train rows, features) of step s come from (seed, s) alone, so every rank gets the same
     shapes and the same work in a step: with per-rank shapes, the rank with the smaller tables waited for the other
     one in the gradient all-reduce. The datasets themselves stay per rank. Each item is the step's list of
     micro-batches, made contiguous here so that the pinned host-to-device copies run asynchronously."""
 
-    def __init__(self, batch_size: int, seed: int, rank: int, start: int, group: int = 4, replay=(0, 0),
+    def __init__(self, batch_size: int, seed: int, rank: int, start: int, group: int = 4, fresh=(1.0, 1.0),
                  micro: int = 8):
         super().__init__()
         self.batch_size, self.seed, self.rank, self.start, self.group = batch_size, seed, rank, start, group
-        self.replay, self.micro = replay, micro
+        self.fresh, self.micro = fresh, micro
 
     def __iter__(self):
         from prior import STAGE_CONFIG, STAGES, PriorDataset
@@ -570,7 +604,13 @@ class StepBatches(torch.utils.data.IterableDataset):
             torch.manual_seed(s)
             long_phase = is_long_phase(step)
             stage = long if long_phase else base
-            dataset = PriorDataset(**dict(stage, batch_size=self.batch_size - self.group * self.replay[long_phase],
+            f = self.fresh[long_phase]
+            k = math.ceil((step + 1) * f - 1e-9) - math.ceil(step * f - 1e-9)
+            n_fresh = self.group * (max(k, 1) if step == self.start else k)  # a run never starts empty
+            if n_fresh == 0:
+                yield []
+                continue
+            dataset = PriorDataset(**dict(stage, batch_size=n_fresh,
                                           max_classes=MAX_CLASSES, regression=False, config=STAGE_CONFIG,
                                           batch_size_per_gp=self.group,
                                           feature_budget=_FEATURE_BUDGET if long_phase else 0))
@@ -655,8 +695,8 @@ def _lower_priority(_worker_id: int) -> None:
 
 
 def make_stream(batch_size: int, seed: int, rank: int, start: int, workers: int, group: int = 4,
-                prefetch: int = 2, replay=(0, 0), micro: int = 8):
-    data = StepBatches(batch_size, seed, rank, start, group, replay, micro)
+                prefetch: int = 2, fresh=(1.0, 1.0), micro: int = 8):
+    data = StepBatches(batch_size, seed, rank, start, group, fresh, micro)
     if workers == 0:
         return iter(data)
     return iter(torch.utils.data.DataLoader(data, batch_size=None, num_workers=workers, prefetch_factor=prefetch,
@@ -694,21 +734,31 @@ class Saver:
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--out", required=True)
-    p.add_argument("--steps", type=int, default=12_000, help="length of the cosine schedule")
-    p.add_argument("--batch-size", type=int, default=64, help="global, split across ranks")
+    p.add_argument("--steps", type=int, default=8_000, help="length of the cosine schedule")
+    p.add_argument("--batch-size", type=int, default=32, help="global, split across ranks")
     p.add_argument("--micro-batch-size", type=int, default=8)
     p.add_argument("--group-size", type=int, default=8,
                    help="prior datasets sharing seq_len/train_size/features (>= and a multiple of micro batch)")
-    p.add_argument("--replay", type=int, default=int(os.environ.get("TABRUN_REPLAY", "2")),
-                   help="micro-batches per rank and step that are GPU-made views of recent fresh prior batches")
-    p.add_argument("--replay-long", type=int, default=int(os.environ.get("TABRUN_REPLAY_LONG", "3")),
-                   help="--replay for the long-context prior phase")
+    p.add_argument("--fresh", type=float, default=1.0,
+                   help="fresh prior micro-batches per rank and step (may be fractional); the rest of the step's "
+                        "micro-batches are GPU-made views of recent fresh ones")
+    p.add_argument("--fresh-long", type=float, default=None,
+                   help="--fresh for the long-context prior phase (default: the same)")
+    p.add_argument("--replay-buffer", type=int, default=4, help="fresh micro-batches kept for replay")
     p.add_argument("--prefetch", type=int, default=2,
                    help="batches prefetched per prior worker; 8 makes 88 workers generate 8 batches each during "
                         "the startup compile")
     p.add_argument("--train-query-cap", type=int, default=0,
                    help="uniformly subsample training queries per task; all context rows are retained; 0 disables")
     p.add_argument("--lr", type=float, default=1.2e-3)
+    p.add_argument("--stride-until", type=int, default=4_000,
+                   help="progressive resolution: the config's stride_bounds (one cell token per 2-3 columns of a "
+                        "wide table) apply to the training steps before this one; from it on every column has "
+                        "its token. 0: the stride for the whole run. Prediction never uses the stride")
+    p.add_argument("--restart-steps", type=int, default=3_000,
+                   help="length of each further cosine cycle after --steps, for runs that have not crossed by then")
+    p.add_argument("--restart-lr", type=float, default=0.4, help="start of a further cycle as a fraction of --lr")
+    p.add_argument("--restart-cycles", type=int, default=2, help="number of further cycles before the run gives up")
     p.add_argument("--clip", type=float, default=10.0)
     p.add_argument("--workers", type=int, default=44, help="prior worker processes per rank (does not change the data)")
     p.add_argument("--seed", type=int, default=0)
@@ -732,7 +782,8 @@ def main() -> None:
     ck = torch.load(args.resume, map_location="cpu", weights_only=True) if args.resume else None
     if ck is not None:
         for k in SCHEDULE_ARGS:
-            setattr(args, k, ck["args"].get(k, 0 if k == "train_query_cap" else False))
+            setattr(args, k, ck["args"].get(k, getattr(args, k) if k.startswith("restart_") else
+                                         0 if k in ("train_query_cap", "stride_until") else False))
 
     ddp = "RANK" in os.environ
     if ddp:
@@ -785,16 +836,17 @@ def main() -> None:
                 m.compile(dynamic=True, options={"shape_padding": False})
     if master:
         print(f"phase: model+opt ready {time.time() - t0:.1f}s", flush=True)
-    # Replay: of the rank's per-step datasets, ``replay`` micro-batches are GPU-augmented views of recent fresh
-    # micro-batches; only the rest comes from the CPU prior. It was introduced when the step was CPU-bound; on
-    # 2x RTX PRO 6000 the step is now GPU-bound (a run on cached batches without workers has the same step time),
-    # and replay keeps the CPU load low. The long-context phase generates up to 4096-row tables and replays more.
+    # Data plan: of the rank's micro-batches of a step, ``--fresh`` come from the CPU prior and the rest are
+    # GPU-augmented views (``augment``) of recent fresh micro-batches. With batch 32 that is one fresh and one
+    # replayed micro-batch per rank and step; a replayed view trains as well as a fresh dataset (measured) and
+    # halves the CPU load, which the cheaper stride steps would otherwise saturate.
     per_rank = args.batch_size // world
-    replays = tuple(min(r, per_rank // max(args.group_size, args.micro_batch_size) - 1)
-                    for r in (args.replay, args.replay_long))
-    stream = make_stream(per_rank, args.seed, rank, start, args.workers, args.group_size, args.prefetch, replays,
+    n_micro = per_rank // args.micro_batch_size  # micro-batches per rank and step
+    assert args.group_size == args.micro_batch_size, "--fresh counts groups of one micro-batch"
+    fresh_plan = (args.fresh, args.fresh if args.fresh_long is None else args.fresh_long)
+    stream = make_stream(per_rank, args.seed, rank, start, args.workers, args.group_size, args.prefetch, fresh_plan,
                          args.micro_batch_size)
-    replay_src = []
+    replay_buf = []  # [micro-batch, last use] of the newest fresh micro-batches, oldest first
     if master:
         print(f"phase: prior stream spawned {time.time() - t0:.1f}s", flush=True)
     amp = torch.autocast("cuda", dtype=torch.bfloat16) if "cuda" in device else nullcontext()
@@ -836,10 +888,16 @@ def main() -> None:
                 "optim": opt.state_dict(), "step": step,
                 "args": vars(args), "world": world, "time_s": None if ck is not None else round(elapsed, 2)}
 
+    stride_bounds = raw.row.stride_bounds
     done, wait_sum = start, 0.0
-    for step in range(start, min(args.steps, args.limit_steps) if args.limit_steps else args.steps):
+    total_steps = args.steps + args.restart_steps * args.restart_cycles
+    for step in range(start, min(total_steps, args.limit_steps) if args.limit_steps else total_steps):
+        # Progressive resolution: the token stride of wide tables (``stride_bounds``) applies to the steps before
+        # ``--stride-until``; from then on training sees every column's token, as prediction always does.
+        raw.row.stride_bounds = () if args.stride_until and step >= args.stride_until else stride_bounds
         for g in opt.param_groups:
-            g["lr"] = args.lr * lr_factor(step, args.steps, 0.01 * args.steps, args.lr)
+            g["lr"] = args.lr * lr_factor(step, args.steps, 0.01 * args.steps, args.lr, restart=args.restart_steps,
+                                          restart_lr=args.restart_lr)
         model.train()
         t_batch = time.time()
         batch = next(stream)  # the step's micro-batches, pinned
@@ -852,15 +910,20 @@ def main() -> None:
         fresh = [(X.to(device, non_blocking=True), y.to(device, non_blocking=True).long(),
                   d.to(device, non_blocking=True), n) for X, y, d, _, n in batch]
         t_prof[2] = time.time() - tt
-        replay = replays[is_long_phase(step)]
-        if replay:
+        # The step's fresh micro-batches enter the replay buffer (marked as just used); the rest of the step are
+        # views of the least recently used buffer entries, so the uses of a dataset are spread over many steps.
+        # Both ranks follow the same plan (the fresh counts and shapes of a step depend on (seed, step) only).
+        for k, f in enumerate(fresh):
+            replay_buf.append([f, step + k * 1e-3])
+        del replay_buf[:max(0, len(replay_buf) - max(args.replay_buffer, len(fresh)))]
+        views = []
+        if len(fresh) < n_micro:
             gen = torch.Generator(device=device)
             gen.manual_seed(int(np.random.SeedSequence([args.seed, rank, step, 1]).generate_state(1)[0]))
-            src = replay_src or fresh  # the first step replays its own batch
-            views = [(*augment(*src[j % len(src)], gen=gen), src[j % len(src)][3]) for j in range(replay)]
-        else:
-            views = []
-        replay_src = (fresh + replay_src)[:max(replays)]  # the newest fresh micro-batches, newest first
+            for j in range(n_micro - len(fresh)):
+                entry = min(replay_buf, key=lambda e: e[1])
+                entry[1] = step + 0.5 + j * 1e-3
+                views.append((*augment(*entry[0], gen=gen), entry[0][3]))
         micro = [(X, y, n) for X, y, _, n in fresh] + views
         query_gen = torch.Generator(device=device)
         query_gen.manual_seed(int(np.random.SeedSequence([args.seed, rank, step, 2]).generate_state(1)[0]))

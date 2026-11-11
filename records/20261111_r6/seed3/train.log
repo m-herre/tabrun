@@ -1,0 +1,204 @@
+W1111 17:06:08.823000 3000452 torch/distributed/run.py:803] 
+W1111 17:06:08.823000 3000452 torch/distributed/run.py:803] *****************************************
+W1111 17:06:08.823000 3000452 torch/distributed/run.py:803] Setting OMP_NUM_THREADS environment variable for each process to be 1 in default, to avoid your system being overloaded, please further tune the variable for optimal performance in your application as needed. 
+W1111 17:06:08.823000 3000452 torch/distributed/run.py:803] *****************************************
+phase: model+opt ready 4.2s
+phase: prior stream spawned 4.3s
+[rank0]:W1111 17:06:56.885000 3001353 torch/fx/experimental/symbolic_shapes.py:6833] [1/6] _maybe_guard_rel() was called on non-relation expression Eq(s28, 1) | Eq(s85, s28)
+[rank0]:W1111 17:06:56.887000 3001353 torch/fx/experimental/symbolic_shapes.py:6833] [1/6] _maybe_guard_rel() was called on non-relation expression Eq(s19, 1) | Eq(s34, s19)
+[rank1]:W1111 17:06:57.329000 3001354 torch/fx/experimental/symbolic_shapes.py:6833] [1/6] _maybe_guard_rel() was called on non-relation expression Eq(s28, 1) | Eq(s85, s28)
+[rank1]:W1111 17:06:57.331000 3001354 torch/fx/experimental/symbolic_shapes.py:6833] [1/6] _maybe_guard_rel() was called on non-relation expression Eq(s19, 1) | Eq(s34, s19)
+phase: warmup compile done 63.3s
+.venv/lib/python3.13/site-packages/torch/distributed/algorithms/ddp_comm_hooks/__init__.py:54: FutureWarning: functools.partial will be a method descriptor in future Python versions; wrap it in enum.member() if you want to preserve the old behavior
+  ALLREDUCE = partial(_ddp_comm_hook_wrapper, comm_hook=default.allreduce_hook)
+.venv/lib/python3.13/site-packages/torch/distributed/algorithms/ddp_comm_hooks/__init__.py:55: FutureWarning: functools.partial will be a method descriptor in future Python versions; wrap it in enum.member() if you want to preserve the old behavior
+  FP16_COMPRESS = partial(
+.venv/lib/python3.13/site-packages/torch/distributed/algorithms/ddp_comm_hooks/__init__.py:58: FutureWarning: functools.partial will be a method descriptor in future Python versions; wrap it in enum.member() if you want to preserve the old behavior
+  BF16_COMPRESS = partial(
+.venv/lib/python3.13/site-packages/torch/distributed/algorithms/ddp_comm_hooks/__init__.py:61: FutureWarning: functools.partial will be a method descriptor in future Python versions; wrap it in enum.member() if you want to preserve the old behavior
+  QUANTIZE_PER_TENSOR = partial(
+.venv/lib/python3.13/site-packages/torch/distributed/algorithms/ddp_comm_hooks/__init__.py:64: FutureWarning: functools.partial will be a method descriptor in future Python versions; wrap it in enum.member() if you want to preserve the old behavior
+  QUANTIZE_PER_CHANNEL = partial(
+.venv/lib/python3.13/site-packages/torch/distributed/algorithms/ddp_comm_hooks/__init__.py:67: FutureWarning: functools.partial will be a method descriptor in future Python versions; wrap it in enum.member() if you want to preserve the old behavior
+  POWER_SGD = partial(
+.venv/lib/python3.13/site-packages/torch/distributed/algorithms/ddp_comm_hooks/__init__.py:74: FutureWarning: functools.partial will be a method descriptor in future Python versions; wrap it in enum.member() if you want to preserve the old behavior
+  POWER_SGD_RANK2 = partial(
+.venv/lib/python3.13/site-packages/torch/distributed/algorithms/ddp_comm_hooks/__init__.py:80: FutureWarning: functools.partial will be a method descriptor in future Python versions; wrap it in enum.member() if you want to preserve the old behavior
+  BATCHED_POWER_SGD = partial(
+.venv/lib/python3.13/site-packages/torch/distributed/algorithms/ddp_comm_hooks/__init__.py:85: FutureWarning: functools.partial will be a method descriptor in future Python versions; wrap it in enum.member() if you want to preserve the old behavior
+  BATCHED_POWER_SGD_RANK2 = partial(
+.venv/lib/python3.13/site-packages/torch/distributed/algorithms/ddp_comm_hooks/__init__.py:90: FutureWarning: functools.partial will be a method descriptor in future Python versions; wrap it in enum.member() if you want to preserve the old behavior
+  NOOP = partial(
+.venv/lib/python3.13/site-packages/torch/distributed/algorithms/ddp_comm_hooks/__init__.py:54: FutureWarning: functools.partial will be a method descriptor in future Python versions; wrap it in enum.member() if you want to preserve the old behavior
+  ALLREDUCE = partial(_ddp_comm_hook_wrapper, comm_hook=default.allreduce_hook)
+.venv/lib/python3.13/site-packages/torch/distributed/algorithms/ddp_comm_hooks/__init__.py:55: FutureWarning: functools.partial will be a method descriptor in future Python versions; wrap it in enum.member() if you want to preserve the old behavior
+  FP16_COMPRESS = partial(
+.venv/lib/python3.13/site-packages/torch/distributed/algorithms/ddp_comm_hooks/__init__.py:58: FutureWarning: functools.partial will be a method descriptor in future Python versions; wrap it in enum.member() if you want to preserve the old behavior
+  BF16_COMPRESS = partial(
+.venv/lib/python3.13/site-packages/torch/distributed/algorithms/ddp_comm_hooks/__init__.py:61: FutureWarning: functools.partial will be a method descriptor in future Python versions; wrap it in enum.member() if you want to preserve the old behavior
+  QUANTIZE_PER_TENSOR = partial(
+.venv/lib/python3.13/site-packages/torch/distributed/algorithms/ddp_comm_hooks/__init__.py:64: FutureWarning: functools.partial will be a method descriptor in future Python versions; wrap it in enum.member() if you want to preserve the old behavior
+  QUANTIZE_PER_CHANNEL = partial(
+.venv/lib/python3.13/site-packages/torch/distributed/algorithms/ddp_comm_hooks/__init__.py:67: FutureWarning: functools.partial will be a method descriptor in future Python versions; wrap it in enum.member() if you want to preserve the old behavior
+  POWER_SGD = partial(
+.venv/lib/python3.13/site-packages/torch/distributed/algorithms/ddp_comm_hooks/__init__.py:74: FutureWarning: functools.partial will be a method descriptor in future Python versions; wrap it in enum.member() if you want to preserve the old behavior
+  POWER_SGD_RANK2 = partial(
+.venv/lib/python3.13/site-packages/torch/distributed/algorithms/ddp_comm_hooks/__init__.py:80: FutureWarning: functools.partial will be a method descriptor in future Python versions; wrap it in enum.member() if you want to preserve the old behavior
+  BATCHED_POWER_SGD = partial(
+.venv/lib/python3.13/site-packages/torch/distributed/algorithms/ddp_comm_hooks/__init__.py:85: FutureWarning: functools.partial will be a method descriptor in future Python versions; wrap it in enum.member() if you want to preserve the old behavior
+  BATCHED_POWER_SGD_RANK2 = partial(
+.venv/lib/python3.13/site-packages/torch/distributed/algorithms/ddp_comm_hooks/__init__.py:90: FutureWarning: functools.partial will be a method descriptor in future Python versions; wrap it in enum.member() if you want to preserve the old behavior
+  NOOP = partial(
+params 27.0M  world 2  batch 32  steps 0->8000
+phase: first prior batch 63.9s (waited 0.0s) d=[13, 13, 13, 13, 12, 13, 13, 8]
+rank 1 step 100: data wait 0.0002 s/step
+step 100/8000 loss 0.9071 lr 1.20e-03 elapsed 73s
+rank 1 step 200: data wait 0.0002 s/step
+step 200/8000 loss 0.8357 lr 1.20e-03 elapsed 82s
+rank 1 step 300: data wait 0.0002 s/step
+step 300/8000 loss 0.7685 lr 1.20e-03 elapsed 91s
+rank 1 step 400: data wait 0.0002 s/step
+step 400/8000 loss 0.9682 lr 1.20e-03 elapsed 100s
+rank 1 step 500: data wait 0.0002 s/step
+step 500/8000 loss 0.9002 lr 1.19e-03 elapsed 108s
+rank 1 step 600: data wait 0.0001 s/step
+step 600/8000 loss 0.8417 lr 1.19e-03 elapsed 117s
+rank 1 step 700: data wait 0.0002 s/step
+step 700/8000 loss 0.5134 lr 1.18e-03 elapsed 125s
+rank 1 step 800: data wait 0.0002 s/step
+step 800/8000 loss 1.1082 lr 1.18e-03 elapsed 134s
+rank 1 step 900: data wait 0.0002 s/step
+step 900/8000 loss 1.0837 lr 1.17e-03 elapsed 143s
+rank 1 step 1000: data wait 0.0002 s/step
+step 1000/8000 loss 0.3732 lr 1.16e-03 elapsed 152s
+rank 1 step 1100: data wait 0.0002 s/step
+step 1100/8000 loss 0.7670 lr 1.15e-03 elapsed 162s
+rank 1 step 1200: data wait 0.0002 s/step
+step 1200/8000 loss 0.3924 lr 1.14e-03 elapsed 171s
+rank 1 step 1300: data wait 0.0002 s/step
+step 1300/8000 loss 0.7564 lr 1.13e-03 elapsed 180s
+rank 1 step 1400: data wait 0.0002 s/step
+step 1400/8000 loss 0.6263 lr 1.12e-03 elapsed 189s
+rank 1 step 1500: data wait 0.0002 s/step
+step 1500/8000 loss 0.7411 lr 1.11e-03 elapsed 199s
+rank 1 step 1600: data wait 0.0002 s/step
+step 1600/8000 loss 0.8468 lr 1.09e-03 elapsed 207s
+rank 1 step 1700: data wait 0.0001 s/step
+step 1700/8000 loss 0.3867 lr 1.08e-03 elapsed 215s
+rank 1 step 1800: data wait 0.0001 s/step
+step 1800/8000 loss 0.4124 lr 1.07e-03 elapsed 225s
+rank 1 step 1900: data wait 0.0001 s/step
+step 1900/8000 loss 0.3677 lr 1.05e-03 elapsed 234s
+rank 1 step 2000: data wait 0.0001 s/step
+step 2000/8000 loss 0.3520 lr 1.03e-03 elapsed 243s
+rank 1 step 2100: data wait 0.0001 s/step
+step 2100/8000 loss 0.5086 lr 1.02e-03 elapsed 256s
+rank 1 step 2200: data wait 0.0001 s/step
+step 2200/8000 loss 0.4404 lr 1.00e-03 elapsed 268s
+rank 1 step 2300: data wait 0.0001 s/step
+step 2300/8000 loss 0.6802 lr 9.82e-04 elapsed 280s
+rank 1 step 2400: data wait 0.0001 s/step
+step 2400/8000 loss 0.5165 lr 9.64e-04 elapsed 290s
+rank 1 step 2500: data wait 0.0001 s/step
+step 2500/8000 loss 0.3596 lr 9.44e-04 elapsed 302s
+rank 1 step 2600: data wait 0.0001 s/step
+step 2600/8000 loss 0.5990 lr 9.25e-04 elapsed 313s
+rank 1 step 2700: data wait 0.0001 s/step
+step 2700/8000 loss 0.3405 lr 9.04e-04 elapsed 326s
+rank 1 step 2800: data wait 0.0001 s/step
+step 2800/8000 loss 0.6846 lr 8.84e-04 elapsed 338s
+rank 1 step 2900: data wait 0.0001 s/step
+step 2900/8000 loss 0.5445 lr 8.62e-04 elapsed 349s
+rank 1 step 3000: data wait 0.0001 s/step
+step 3000/8000 loss 0.3958 lr 8.41e-04 elapsed 362s
+rank 1 step 3100: data wait 0.0001 s/step
+step 3100/8000 loss 0.7882 lr 8.19e-04 elapsed 374s
+rank 1 step 3200: data wait 0.0001 s/step
+step 3200/8000 loss 0.6452 lr 7.96e-04 elapsed 387s
+rank 1 step 3300: data wait 0.0001 s/step
+step 3300/8000 loss 0.6973 lr 7.74e-04 elapsed 399s
+rank 1 step 3400: data wait 0.0002 s/step
+step 3400/8000 loss 0.3508 lr 7.51e-04 elapsed 410s
+rank 1 step 3500: data wait 0.0002 s/step
+step 3500/8000 loss 0.5036 lr 7.28e-04 elapsed 421s
+rank 1 step 3600: data wait 0.0001 s/step
+step 3600/8000 loss 0.7576 lr 7.04e-04 elapsed 434s
+rank 1 step 3700: data wait 0.0001 s/step
+step 3700/8000 loss 0.6113 lr 6.81e-04 elapsed 445s
+rank 1 step 3800: data wait 0.0002 s/step
+step 3800/8000 loss 0.7630 lr 6.57e-04 elapsed 457s
+rank 1 step 3900: data wait 0.0001 s/step
+step 3900/8000 loss 0.6986 lr 6.34e-04 elapsed 470s
+rank 1 step 4000: data wait 0.0002 s/step
+step 4000/8000 loss 0.8359 lr 6.10e-04 elapsed 481s
+rank 1 step 4100: data wait 0.0001 s/step
+step 4100/8000 loss 0.7377 lr 5.86e-04 elapsed 499s
+rank 1 step 4200: data wait 0.0001 s/step
+step 4200/8000 loss 0.4876 lr 5.62e-04 elapsed 514s
+rank 1 step 4300: data wait 0.0001 s/step
+step 4300/8000 loss 0.4098 lr 5.39e-04 elapsed 530s
+rank 1 step 4400: data wait 0.0001 s/step
+step 4400/8000 loss 0.4150 lr 5.15e-04 elapsed 545s
+rank 1 step 4500: data wait 0.0001 s/step
+step 4500/8000 loss 0.3891 lr 4.91e-04 elapsed 561s
+rank 1 step 4600: data wait 0.0001 s/step
+step 4600/8000 loss 0.5398 lr 4.68e-04 elapsed 577s
+rank 1 step 4700: data wait 0.0001 s/step
+step 4700/8000 loss 0.3033 lr 4.45e-04 elapsed 594s
+rank 1 step 4800: data wait 0.0001 s/step
+step 4800/8000 loss 0.3789 lr 4.22e-04 elapsed 609s
+rank 1 step 4900: data wait 0.0002 s/step
+step 4900/8000 loss 0.5396 lr 4.00e-04 elapsed 627s
+rank 1 step 5000: data wait 0.0001 s/step
+step 5000/8000 loss 0.6479 lr 3.77e-04 elapsed 642s
+rank 1 step 5100: data wait 0.0001 s/step
+step 5100/8000 loss 0.5030 lr 3.55e-04 elapsed 658s
+rank 1 step 5200: data wait 0.0001 s/step
+step 5200/8000 loss 0.3625 lr 3.34e-04 elapsed 673s
+rank 1 step 5300: data wait 0.0002 s/step
+step 5300/8000 loss 0.6059 lr 3.13e-04 elapsed 687s
+rank 1 step 5400: data wait 0.0001 s/step
+step 5400/8000 loss 0.6965 lr 2.92e-04 elapsed 705s
+rank 1 step 5500: data wait 0.0001 s/step
+step 5500/8000 loss 0.9441 lr 2.72e-04 elapsed 721s
+rank 1 step 5600: data wait 0.0001 s/step
+step 5600/8000 loss 0.4295 lr 2.52e-04 elapsed 737s
+rank 1 step 5700: data wait 0.0001 s/step
+step 5700/8000 loss 0.6837 lr 2.33e-04 elapsed 752s
+rank 1 step 5800: data wait 0.0001 s/step
+step 5800/8000 loss 0.8013 lr 2.15e-04 elapsed 768s
+rank 1 step 5900: data wait 0.0002 s/step
+step 5900/8000 loss 0.4552 lr 1.97e-04 elapsed 784s
+rank 1 step 6000: data wait 0.0001 s/step
+step 6000/8000 loss 0.6849 lr 1.79e-04 elapsed 799s
+rank 1 step 6100: data wait 0.0001 s/step
+step 6100/8000 loss 0.5820 lr 1.63e-04 elapsed 816s
+rank 1 step 6200: data wait 0.0001 s/step
+step 6200/8000 loss 0.4516 lr 1.47e-04 elapsed 833s
+rank 1 step 6300: data wait 0.0001 s/step
+step 6300/8000 loss 0.7436 lr 1.32e-04 elapsed 848s
+rank 1 step 6400: data wait 0.0001 s/step
+step 6400/8000 loss 0.7344 lr 1.17e-04 elapsed 863s
+rank 1 step 6500: data wait 0.0001 s/step
+step 6500/8000 loss 0.4646 lr 1.03e-04 elapsed 878s
+rank 1 step 6600: data wait 0.0001 s/step
+step 6600/8000 loss 0.7254 lr 9.04e-05 elapsed 894s
+rank 1 step 6700: data wait 0.0001 s/step
+step 6700/8000 loss 0.8157 lr 7.82e-05 elapsed 910s
+rank 1 step 6800: data wait 0.0002 s/step
+step 6800/8000 loss 0.5378 lr 6.69e-05 elapsed 924s
+rank 1 step 6900: data wait 0.0001 s/step
+step 6900/8000 loss 0.6975 lr 5.64e-05 elapsed 942s
+rank 1 step 7000: data wait 0.0001 s/step
+step 7000/8000 loss 0.8987 lr 4.68e-05 elapsed 958s
+rank 1 step 7100: data wait 0.0001 s/step
+step 7100/8000 loss 0.3923 lr 3.80e-05 elapsed 972s
+rank 1 step 7200: data wait 0.0001 s/step
+step 7200/8000 loss 0.4199 lr 3.01e-05 elapsed 987s
+rank 1 step 7300: data wait 0.0001 s/step
+step 7300/8000 loss 0.2909 lr 2.31e-05 elapsed 1003s
+rank 1 step 7400: data wait 0.0001 s/step
+step 7400/8000 loss 0.7042 lr 1.71e-05 elapsed 1018s
+rank 1 step 7500: data wait 0.0001 s/step
+step 7500/8000 loss 0.6140 lr 1.19e-05 elapsed 1034s
+saved runs/r6/seed3/final.pt at step 7500
