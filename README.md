@@ -45,7 +45,8 @@ eval in the shortest end-to-end time on 2x RTX PRO 6000.
    on the same GPU type. `python eval/metrics.py runs/NAME --prev records/OLD` does the check. Records 0-5 were
    set under an earlier k >= 3 rule. The 8-seed rule (2026-11-11, `MIN_SEEDS` in `eval/metrics.py`) is a
    protocol decision: with 3 seeds and a seed-to-seed spread of 10-20% of the mean, the test only detected
-   speed-ups of about 30% or more.
+   speed-ups of about 30% or more. The first 8-seed reference is the 8-seed re-measurement of the record-5 code
+   (`records/20261111_r5x8`, row "5 (8 seeds)"); record 6 is checked with `--prev records/20261111_r5x8`.
 9. Not enforced by code (review): training reads no files besides the repo code, and `--seed` drives all
    randomness. A full sandbox (no data, no network) is planned.
 
@@ -59,6 +60,7 @@ eval in the shortest end-to-end time on 2x RTX PRO 6000.
 | 3 | **0.94 h** (3,376 s) | 0.97 h / 7,000; 0.84 h / 6,250; 1.00 h / 7,250 | Found by an automated LLM-agent search: three-layer embedding, feature-count power 2, long-context prior for steps 2000..3499 (log-uniform 512..4096 rows, row-feature budget 105k), micro-batch 8, 44 workers/rank, 200 MB DDP bucket, train-column imputation; 34% less time, Welch p = 0.0405 | 2026-10-19 | `records/20261019_r3` |
 | 4 | **0.65 h** (2,330 s) | 0.54 h / 4,750; 0.71 h / 6,250; 0.68 h / 6,000 | Found by an automated LLM-agent search: raw-value cell shortcut (clipped + signed-log1p values next to the Fourier embedding), CUDA-graph Muon, long-context phase extended to steps 2000..6499, less sklearn overhead in the prior filter, BF16 8 MB DDP buckets, no per-step host sync, replay; 31% less time, Welch p = 0.0075 | 2026-10-30 | `records/20261030_r4` |
 | 5 | **0.34 h** (1,211 s) | 0.26 h / 3,000; 0.36 h / 4,250; 0.39 h / 4,500 | Prediction-time column rules (out-of-fold target encoding of high-cardinality categoricals on binary tasks, robust asinh of numeric columns, up to 10 missingness indicators, no date columns), 5k cosine schedule, rank-balanced prior shapes, regional + warm-up compilation, RoPE table once per forward, memory-efficient attention in the cell blocks, asynchronous pinned micro-batches; 48% less time, Welch p = 0.0055 | 2026-11-11 | `records/20261111_r5` |
+| 5 (8 seeds) | **0.33 h** (1,189 s) | 0.28 h / 3,250; 0.30 h / 3,500; 0.28 h / 3,250; 0.37 h / 4,250; 0.34 h / 4,000; 0.43 h / 5,000; 0.34 h / 4,000; 0.30 h / 3,500 | Record-5 code re-measured under the 8-seed rule with `--steps 6000` (at 5,000 steps seed 5 would most likely not have crossed); the Welch reference for record 6 | 2026-11-11 | `records/20261111_r5x8` |
 
 ## Run
 
