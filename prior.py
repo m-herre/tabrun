@@ -9,6 +9,7 @@ from __future__ import annotations
 import collections
 import functools
 import math
+import os
 import warnings
 from dataclasses import dataclass
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union
@@ -25,6 +26,15 @@ from torch.utils.data import IterableDataset
 warnings.filterwarnings(
     "ignore", message=".*The PyTorch API of nested tensors is in prototype stage.*", category=UserWarning
 )
+
+# The prior runs on CPU workers and training waits on it (pure GPU step 0.21 s vs 0.38 s clock per step), so its
+# Python overhead is the training speed. should_filter fits 25 sklearn trees per dataset: sklearn re-validates
+# parameters and re-reads constructor signatures (inspect) for every tree. Neither changes the fitted trees.
+import sklearn  # noqa: E402
+from sklearn.base import BaseEstimator  # noqa: E402
+
+sklearn.set_config(skip_parameter_validation=True)
+BaseEstimator._get_param_names = classmethod(functools.cache(BaseEstimator._get_param_names.__func__))
 
 # ==================== _config ====================
 
@@ -68,11 +78,25 @@ class PriorConfig:
     # Probability that a dataset gets synthetic missing values, and the Beta shape of the rate.
     missing_prob: float = 0.0
     missing_beta: Tuple[float, float] = (0.6, 3.0)
+    # Cost knobs for the predictability filter (``should_filter`` is ~half of a prior batch's CPU time, and the
+    # prior consumes ~35 of the job's 64 CPUs at the target step rate -- it is what limits the step time and
+    # starves the training processes). ``filter_prob`` runs the expensive ExtraTrees test on this fraction of
+    # datasets (the cheap graph test stays on for all); the others shrink the test itself. 1.0/0/0 = the
+    # seed's filter exactly.
+    filter_prob: float = 1.0
+    filter_rows: int = 0
+    filter_trees: int = 0
 
 # The v2 stage scripts pass --graph_noise False --allow_act_warping False --min_n_nodes 2 --max_n_nodes 32
 # --cauchy_dag_offset 0.0 (all dataclass defaults) plus the two filters below.
+# ``missing_prob`` is a research knob of this run: the frozen eval has missing cells in about half the tasks
+# while the upstream prior never emits one, so the model's missingness projection stays untrained. The default
+# 0 reproduces the seed prior exactly.
+_MISSING_PROB = float(os.environ.get("TABRUN_MISSING_PROB", "0") or 0)
+_MISSING_BETA = tuple(float(x) for x in os.environ.get("TABRUN_MISSING_BETA", "0.6,3.0").split(","))
 STAGE_CONFIG = PriorConfig(filter_unpredictable_graphs=True, filter_unpredictable_datasets=True,
-                            feature_count_power=2.0, missing_prob=0.0)
+                            feature_count_power=2.0, missing_prob=_MISSING_PROB,
+                            missing_beta=_MISSING_BETA)  # filter_prob/trees/rows default to the seed filter
 
 # Shape kwargs of scripts/train_v2_{clf,reg}_stage{1,2,3}.sh (identical for clf and reg; max_classes and
 # regression are passed separately). seq_len_per_gp=True in all three is the PriorDataset default.
@@ -86,6 +110,29 @@ STAGES: Dict[str, Dict[str, Any]] = {
 }
 
 # ==================== _base ====================
+
+def _meta_unit(rng) -> float:
+    """A "meta" draw in [0, 1] of a fresh GlobalSampler: Beta(loc * s, (1 - loc) * s), loc ~ U(0, 1),
+    s ~ log-uniform(0.1, 1e4) (both "global", i.e. new for every fresh sampler)."""
+    loc = rng.random()
+    s = math.exp(math.log(0.1) + (math.log(1e4) - math.log(0.1)) * rng.random())
+    return rng.beta(loc * s, (1 - loc) * s)
+
+
+def _fresh_meta_weights(n: int) -> np.ndarray:
+    """Probabilities of ``SimpleRandomWeights(Context()).sample(1, n)`` normalised to sum 1: the same distribution,
+    drawn with numpy (the global RNG, seeded per step) instead of a fresh sampler, torch ops and a new Generator on
+    every call. The upstream meta-categorical path does this ~280 times per dataset; it was 17 % of prior time."""
+    rng = np.random
+    lo = math.log(0.1 / math.log(1 + n))
+    u = min(max(1.2 * _meta_unit(rng) - 0.1, 0.0), 1.0)  # boundary_mass=True
+    decay = math.exp(lo + (math.log(6) - lo) * u)
+    std = math.exp(math.log(1e-4) + (math.log(10) - math.log(1e-4)) * _meta_unit(rng))
+    logits = -decay * np.log(np.arange(1, n + 1, dtype=np.float64)) + std * rng.standard_normal(n)
+    logits = logits[rng.permutation(n)]
+    w = np.exp(logits - logits.max())
+    return w / w.sum()
+
 
 class GlobalSampler:
     """Samples scalars. Mode "meta" draws from a per-name distribution whose hyperparameters are sampled once
@@ -152,6 +199,8 @@ class GlobalSampler:
             # upstream TabICLv2 queries the wrong key, so the weights are resampled on every call (with a
             # throwaway Context() that draws its seed from the global numpy RNG); kept for bit parity
             query_name = ext_name if self.config.use_corrected_cat_meta_sampling else name
+            if query_name not in self.globals and not self.config.use_corrected_cat_meta_sampling:
+                return int(np.random.choice(n_categories, p=_fresh_meta_weights(n_categories)))
             if query_name not in self.globals:
                 self.globals[ext_name] = SimpleRandomWeights(Context()).sample(1, n_categories).squeeze(0)
                 self.globals[ext_name] /= self.globals[ext_name].sum()
@@ -618,8 +667,17 @@ class RandomDiscretizationFunction(RandomFunction):
         self.targets_ = RandomLinearFunction(self.context, self.in_features, self.out_features)(self.centers_)
 
     def _transform(self, x: torch.Tensor) -> torch.Tensor:
-        dists = torch.cdist(x, self.centers_, self.p_)
-        closest_idx = dists.argmin(dim=-1)
+        # argmin_k ||x - c_k||_p == argmin_k sum_j |x_j - c_kj|^p: the root is monotone, and CPU torch.cdist with a
+        # general p is slow (it was 37 % of prior time). One column: |x - c| alone orders the centres.
+        c = self.centers_
+        if x.dim() != 2:
+            closest_idx = torch.cdist(x, c, self.p_).argmin(dim=-1)
+        elif x.size(-1) == 1:
+            closest_idx = (x - c.view(1, -1)).abs_().argmin(dim=-1)
+        else:
+            rows = max(1, (1 << 22) // (c.size(0) * x.size(1)))  # bound the [rows, K, d] temporary
+            closest_idx = torch.cat([(xs[:, None] - c[None]).abs_().pow_(self.p_).sum(-1).argmin(-1)
+                                     for xs in x.split(rows)])
         return self.targets_[closest_idx]
 
 class RandomGPFunction(RandomFunction):
@@ -1274,6 +1332,9 @@ def should_filter(X: torch.Tensor, y: torch.Tensor, config: PriorConfig, *, is_c
     (and, optionally, trivially predictable ones). Uses fixed seeds only."""
     if not (config.remove_trivial_datasets or config.filter_unpredictable_datasets):
         return False
+    if config.filter_prob < 1.0 and np.random.random() >= config.filter_prob:
+        return False
+    n_estimators = config.filter_trees or n_estimators
 
     if is_classif:
         y_int = y.to(torch.long)
@@ -1286,6 +1347,9 @@ def should_filter(X: torch.Tensor, y: torch.Tensor, config: PriorConfig, *, is_c
 
     X_np = X.detach().cpu().numpy()
     Y_np = Y.detach().cpu().numpy()
+    if config.filter_rows and X_np.shape[0] > config.filter_rows:
+        sel = np.random.choice(X_np.shape[0], config.filter_rows, replace=False)
+        X_np, Y_np = X_np[sel], Y_np[sel]
     # synthetic missing values: sklearn's ExtraTrees does not accept NaN; features are standardised,
     # so imputing the column mean (0) is the same imputation the model does from the train rows.
     X_np = np.nan_to_num(X_np, nan=0.0)

@@ -54,6 +54,7 @@ eval in the shortest end-to-end time on 2x RTX PRO 6000.
 | 1 | **1.87 h** (6,729 s) | 2.01 h / 11,750; 1.91 h / 10,750; 1.68 h / 9,750 | Batched FP32 Muon, direct constant-column detection, one loss sync per step, dynamic compiled training; same model/prior/schedule; 39% less time, Welch p = 0.0336 | 2026-10-17 | `records/20261017_r1` |
 | 2 | **1.42 h** (5,117 s) | 1.23 h / 7,000; 1.73 h / 9,750; 1.31 h / 7,500 | Binary-enriched graph_scm prior, 12k cosine schedule at LR 0.0012, BF16 Muon products with FP32 weights/momentum; 24% less time, Welch p = 0.04275 | 2026-10-17 | `records/20261017_r2` |
 | 3 | **0.94 h** (3,376 s) | 0.97 h / 7,000; 0.84 h / 6,250; 1.00 h / 7,250 | Found by an automated LLM-agent search: three-layer embedding, feature-count power 2, long-context prior for steps 2000..3499 (log-uniform 512..4096 rows, row-feature budget 105k), micro-batch 8, 44 workers/rank, 200 MB DDP bucket, train-column imputation; 34% less time, Welch p = 0.0405 | 2026-10-19 | `records/20261019_r3` |
+| 4 | **0.65 h** (2,330 s) | 0.54 h / 4,750; 0.71 h / 6,250; 0.68 h / 6,000 | Found by an automated LLM-agent search: raw-value cell shortcut (clipped + signed-log1p values next to the Fourier embedding), CUDA-graph Muon, long-context phase extended to steps 2000..6499, less sklearn overhead in the prior filter, BF16 8 MB DDP buckets, no per-step host sync, replay; 31% less time, Welch p = 0.0075 | 2026-10-30 | `records/20261030_r4` |
 
 ## Run
 
@@ -65,24 +66,34 @@ python eval/metrics.py runs/NAME [--prev records/OLD]  # record check
 sbatch slurm/eval.sbatch CKPT                       # eval any checkpoint
 ```
 
-To reproduce record 3 with a fresh run name:
+To reproduce record 4 with a fresh run name (the record settings are the defaults in `train.py`):
 
 ```bash
-TORCHINDUCTOR_COMPILE_THREADS=2 bash slurm/record.sh NAME "0 1 2" \
-  --steps 12000 --lr 0.0012 --batch-size 64 --micro-batch-size 8 --workers 44 \
-  --compile --muon-bf16 --log-every 100 --snap-every 250
+bash slurm/record.sh NAME "0 1 2" --steps 12000
 ```
 
-Record 3 comes from an automated LLM-agent search, seeded from record 2.
-It keeps the record 2 schedule and optimizer and changes the model input path, the prior and the data loading:
-a three-layer cell embedding, feature counts skewed towards few columns (power 2), and for steps 2000..3499 a
-long-context prior (log-uniform 512..4096 rows at a constant row-feature budget of 105,000). Prediction imputes
-missing cells with the train-column mean and standardises with winsorisation at 1e6; it uses one forward pass
-of the EMA (0.995) model. The `TABRUN_*` environment knobs in `train.py` stay at their defaults, which are the
-record settings. It is not a numerical-equivalence claim. The three-seed Welch p-value is 0.0405. Two earlier
-candidates from the same round (n006, n002) missed the Welch criterion and are not records. The root `train.py`
-and `prior.py` are byte-identical to every seed's archived `code/` copies. Launch metadata names the
-submission checkout (`cebe839`); its `code_sha256` pins the actual training source.
+Record 4 comes from an automated LLM-agent search, seeded from record 3
+via the round's systems base (round 2 node n001). Changes against record 3:
+
+- Model: a non-periodic raw-value shortcut. For the cells the Fourier embedding groups, values clipped to
+  [-10, 10] and signed `log1p` values are projected into the cell representation by a zero-initialised 128x6
+  matrix (768 parameters, no extra init RNG).
+- Optimizer: the local Muon update is captured in a CUDA graph after two eager steps (LR is a device scalar).
+  FP32 weights/momentum and BF16 Newton-Schulz products stay.
+- Prior: the long-context phase (log-uniform 512..4096 rows, 105k row-feature budget) runs for steps 2000..6499
+  instead of 2000..3499. The prior's CPU cost drops without changing its distribution: sklearn parameter
+  validation is skipped and constructor signatures are cached in the predictability filter.
+- Systems: two physical cores kept free of prior workers, BF16 8 MB DDP buckets, no per-step host
+  synchronisation, no unused second EMA, prefetch 2, batch replay.
+
+Global batch 64, micro-batch 8, LR 0.0012, 12,000-step cosine, EMA 0.995 and one forward pass of the EMA model at
+prediction are unchanged. The three-seed Welch p-value against record 3 is 0.0075. The root `train.py` and
+`prior.py` are byte-identical to every seed's archived `code/` copies (`code_sha256` 9120b92fb9b8e498); launch
+metadata names commit `750bb2a` with these files uncommitted on top. The H200 search scores are proxies only;
+the record times are from the official 2x RTX PRO 6000 run `runs/mix2_n003`.
+
+Record 3 (found by an automated LLM-agent search) added a three-layer cell embedding, feature-count power 2, the long-context
+phase for steps 2000..3499, micro-batch 8, 44 workers/rank and train-column imputation; see its commit.
 
 - `--steps` sets the length of the cosine schedule; the run usually stops earlier, at its crossing.
 - Snapshots hold the full state (weights, Muon momentum, step, args, world size). The watcher keeps only the
