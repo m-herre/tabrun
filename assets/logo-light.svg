@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="138" viewBox="0 0 520 138" role="img" aria-label="tabrun">
+  <title>tabrun</title>
+  <rect x="36" y="33" width="38" height="6" rx="3" fill="#cde2fb"/>
+  <rect x="12" y="63" width="62" height="6" rx="3" fill="#cde2fb"/>
+  <rect x="50" y="93" width="24" height="6" rx="3" fill="#cde2fb"/>
+  <rect x="80" y="24" width="24" height="24" rx="5" fill="#9ec5f4"/>
+  <rect x="110" y="24" width="24" height="24" rx="5" fill="#5598e7"/>
+  <rect x="140" y="24" width="24" height="24" rx="5" fill="#256abf"/>
+  <rect x="170" y="24" width="24" height="24" rx="5" fill="#eb6834"/>
+  <rect x="80" y="54" width="24" height="24" rx="5" fill="#9ec5f4"/>
+  <rect x="110" y="54" width="24" height="24" rx="5" fill="#5598e7"/>
+  <rect x="140" y="54" width="24" height="24" rx="5" fill="#256abf"/>
+  <rect x="170" y="54" width="24" height="24" rx="5" fill="#eb6834"/>
+  <rect x="80" y="84" width="24" height="24" rx="5" fill="#9ec5f4"/>
+  <rect x="110" y="84" width="24" height="24" rx="5" fill="#5598e7"/>
+  <rect x="140" y="84" width="24" height="24" rx="5" fill="#256abf"/>
+  <rect x="170" y="84" width="24" height="24" rx="5" fill="#eb6834"/>
+  <text x="212" y="82" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="60" font-weight="700" letter-spacing="-1.5" fill="#0b0b0b">tab<tspan fill="#eb6834">run</tspan></text>
+  <text x="215" y="108" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="13.5" letter-spacing="0.4" fill="#52514e">a speedrun for tabular foundation models</text>
+</svg>

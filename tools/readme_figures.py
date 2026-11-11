@@ -1,0 +1,179 @@
+"""Render the README figures (assets/*-{light,dark}.svg) from the record folders.
+
+    .venv/bin/python tools/readme_figures.py      # needs matplotlib (not a project dependency)
+"""
+import glob, json, math, os, statistics as st
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib.ticker import FuncFormatter, NullLocator
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "assets")
+RECORDS = [  # (label, folder)
+    ("0", "20261017_r0"), ("1", "20261017_r1"), ("2", "20261017_r2"), ("3", "20261019_r3"),
+    ("4", "20261030_r4"), ("5", "20261111_r5x8"), ("6", "20261111_r6"),
+]
+THEMES = {
+    "light": dict(bg="#ffffff", ink="#0b0b0b", ink2="#52514e", muted="#8a8984", grid="#e6e5e0",
+                  ramp=["#9ec5f4", "#86b6ef", "#5598e7", "#3987e5", "#256abf", "#184f95", "#0d366b"],
+                  accent="#eb6834", target="#52514e"),
+    "dark": dict(bg="#0d1117", ink="#f0efec", ink2="#c3c2b7", muted="#8a8984", grid="#2a2a28",
+                 ramp=["#256abf", "#2a78d6", "#3987e5", "#5598e7", "#6da7ec", "#86b6ef", "#b7d3f6"],
+                 accent="#d95926", target="#c3c2b7"),
+}
+plt.rcParams.update({"svg.fonttype": "none", "font.family": "sans-serif",
+                     "font.sans-serif": ["Helvetica", "Arial", "DejaVu Sans"], "font.size": 10})
+
+
+def load(folder):
+    seeds = []
+    for s in sorted(glob.glob(os.path.join(ROOT, "records", folder, "seed*"))):
+        c = json.load(open(os.path.join(s, "crossing.json")))
+        clock = {}
+        for line in open(os.path.join(s, "log.jsonl")):
+            d = json.loads(line)
+            clock[d["step"]] = d["time_s"]
+        curve = []
+        for f in sorted(glob.glob(os.path.join(s, "eval-snap-step*.json"))):
+            step = int(f[-11:-5])
+            if step in clock:
+                curve.append((clock[step], step, json.load(open(f))["r"]))
+        seeds.append(dict(c=c, curve=curve))
+    return seeds
+
+
+DATA = {lab: load(f) for lab, f in RECORDS}
+
+
+def style(ax, th):
+    ax.set_facecolor(th["bg"])
+    for sp in ("top", "right"):
+        ax.spines[sp].set_visible(False)
+    for sp in ("left", "bottom"):
+        ax.spines[sp].set_color(th["grid"])
+    ax.tick_params(colors=th["ink2"], length=0, pad=6)
+    ax.grid(True, color=th["grid"], lw=0.8)
+    ax.set_axisbelow(True)
+    ax.xaxis.label.set_color(th["ink2"])
+    ax.yaxis.label.set_color(th["ink2"])
+
+
+def title(fig, th, main, sub):
+    fig.text(0.015, 0.965, main, ha="left", va="top", fontsize=13, weight="bold", color=th["ink"])
+    fig.text(0.015, 0.895, sub, ha="left", va="top", fontsize=9.5, color=th["ink2"])
+
+
+def save(fig, name, mode):
+    fig.savefig(os.path.join(OUT, f"{name}-{mode}.svg"), facecolor=fig.get_facecolor())
+    plt.close(fig)
+
+
+def fig_records(mode):
+    th = THEMES[mode]
+    fig, ax = plt.subplots(figsize=(8.6, 3.9), facecolor=th["bg"])
+    fig.subplots_adjust(left=0.07, right=0.98, top=0.78, bottom=0.14)
+    style(ax, th)
+    ax.grid(axis="x", visible=False)
+    prev = None
+    for i, (lab, _) in enumerate(RECORDS):
+        t = [s["c"]["time_s"] / 3600 for s in DATA[lab]]
+        m = st.mean(t)
+        col = th["accent"] if i == len(RECORDS) - 1 else th["ramp"][i]
+        ax.bar(i, m, width=0.62, color=col, zorder=2)
+        ax.scatter([i + (j - (len(t) - 1) / 2) * 0.05 for j in range(len(t))], t, s=12, zorder=3,
+                   color=th["bg"], edgecolor=th["ink2"], linewidth=0.8)
+        txt = f"{m:.2f} h" if m >= 1 else f"{m * 60:.0f} min"
+        ax.text(i, max(t) + 0.08, txt, ha="center", va="bottom", fontsize=9.5, color=th["ink"], weight="bold")
+        if prev:
+            ax.text(i, max(t) + 0.33, f"−{(1 - m / prev) * 100:.0f}%", ha="center", va="bottom",
+                    fontsize=8.5, color=th["ink2"])
+        prev = m
+    ax.set_xticks(range(len(RECORDS)), [f"record {l}" for l, _ in RECORDS])
+    ax.set_ylabel("hours to reach CatBoost (r ≤ 1)")
+    ax.set_ylim(0, 4.3)
+    ax.set_xlim(-0.6, len(RECORDS) - 0.4)
+    total = st.mean(s["c"]["time_s"] for s in DATA["0"]) / st.mean(s["c"]["time_s"] for s in DATA["6"])
+    title(fig, th, f"From 3.1 hours to 11 minutes: {total:.0f}× faster in under four weeks",
+          "Bar = mean crossing time on 2× RTX PRO 6000, dots = individual seeds (3 seeds for records 0–4, 8 from record 5 on)")
+    save(fig, "records", mode)
+
+
+def fig_curves(mode):
+    th = THEMES[mode]
+    fig, ax = plt.subplots(figsize=(8.6, 4.4), facecolor=th["bg"])
+    fig.subplots_adjust(left=0.07, right=0.98, top=0.8, bottom=0.12)
+    style(ax, th)
+    for i, (lab, _) in enumerate(RECORDS):
+        seeds = DATA[lab]
+        mean_t = st.mean(s["c"]["time_s"] for s in seeds)
+        rep = min(seeds, key=lambda s: abs(s["c"]["time_s"] - mean_t))  # most typical seed
+        col = th["accent"] if i == len(RECORDS) - 1 else th["ramp"][i]
+        for s in seeds:
+            if s is not rep:
+                x = [t / 60 for t, step, r in s["curve"] if step <= s["c"]["step"]]
+                y = [r for t, step, r in s["curve"] if step <= s["c"]["step"]]
+                ax.plot(x, y, color=col, lw=0.8, alpha=0.25, zorder=1)
+        x = [t / 60 for t, step, r in rep["curve"] if step <= rep["c"]["step"]]
+        y = [r for t, step, r in rep["curve"] if step <= rep["c"]["step"]]
+        ax.plot(x, y, color=col, lw=2, zorder=3, solid_capstyle="round")
+        ax.scatter([x[-1]], [y[-1]], s=40, color=col, edgecolor=th["bg"], linewidth=2, zorder=4)
+        ax.annotate(lab, (x[-1], y[-1]), xytext=(0, -14), textcoords="offset points", ha="center",
+                    fontsize=9, weight="bold", color=th["ink"])
+    ax.axhline(1.0, color=th["target"], lw=1, ls=(0, (4, 3)), zorder=2)
+    ax.text(1.05, 0.985, "CatBoost-default (r = 1)", color=th["ink2"], fontsize=9, va="top")
+    ax.set_xscale("log")
+    ax.set_xlim(1, 300)
+    ax.set_yscale("log")
+    ax.set_ylim(0.96, 2.0)
+    ax.set_yticks([1.0, 1.1, 1.2, 1.3, 1.5, 1.75, 2.0])
+    ax.yaxis.set_minor_locator(NullLocator())
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+    ticks = [1, 2, 5, 10, 20, 30, 60, 120, 240]
+    ax.set_xticks(ticks)
+    ax.xaxis.set_minor_locator(NullLocator())
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v / 60:.0f} h" if v >= 60 else f"{v:.0f} min"))
+    ax.set_xlabel("wall-clock since the clock started (log scale)")
+    ax.set_ylabel("r, log scale  (lower is better)")
+    title(fig, th, "Every record pulls the learning curve to the left",
+          "r of the snapshot every 250 steps, up to the crossing. Bold: the seed closest to the record's mean; faint: the other seeds")
+    save(fig, "curves", mode)
+
+
+def fig_slices(mode):
+    th = THEMES[mode]
+    seeds = DATA["6"]
+    n = json.load(open(glob.glob(os.path.join(ROOT, "records/20261111_r6/seed0/eval-snap-*.json"))[0]))["n_by_slice"]
+    order = [("all", "all tasks"), ("multiclass", "multiclass"), ("binary", "binary"),
+             ("tiny", "tiny"), ("small", "small"), ("medium", "medium"), ("large", "large"),
+             ("random", "iid split"), ("grouped", "grouped split"), ("temporal", "temporal split")]
+    fig, ax = plt.subplots(figsize=(8.6, 4.2), facecolor=th["bg"])
+    fig.subplots_adjust(left=0.2, right=0.97, top=0.8, bottom=0.12)
+    style(ax, th)
+    ax.grid(axis="y", visible=False)
+    for i, (k, lab) in enumerate(order):
+        v = [s["c"]["r_by_slice"][k] for s in seeds]
+        m = st.mean(v)
+        col = th["accent"] if m < 1 else th["ramp"][4]
+        ax.plot([min(v), max(v)], [i, i], color=col, lw=2, alpha=0.35, solid_capstyle="round")
+        ax.scatter(v, [i] * len(v), s=10, color=col, alpha=0.6, zorder=3)
+        ax.scatter([m], [i], s=60, color=col, edgecolor=th["bg"], linewidth=2, zorder=4)
+        ax.text(1.215, i, f"{m:.3f}", va="center", ha="right", fontsize=9, color=th["ink"], weight="bold")
+    ax.axvline(1, color=th["target"], lw=1, ls=(0, (4, 3)))
+    ax.set_yticks(range(len(order)), [f"{lab}  ({n[k]})" for k, lab in order])
+    ax.invert_yaxis()
+    ax.set_xlim(0.8, 1.22)
+    ax.set_xlabel("r at the crossing snapshot  (< 1: better than CatBoost)")
+    title(fig, th, "Where record 6 beats CatBoost, and where it does not yet",
+          "r per task slice at the crossing snapshot, all 8 seeds. Big dot = mean, small dots = seeds, task count in brackets")
+    save(fig, "slices", mode)
+
+
+if __name__ == "__main__":
+    os.makedirs(OUT, exist_ok=True)
+    for mode in THEMES:
+        fig_records(mode)
+        fig_curves(mode)
+        fig_slices(mode)
+    print("wrote", sorted(os.listdir(OUT)))
