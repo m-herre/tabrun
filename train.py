@@ -9,6 +9,11 @@ reduced to its training path: Fourier cell embedding -> interleaved column (indu
 row (attention over features + readout tokens) blocks -> ICL transformer over rows. Numerical cells only, no
 KV cache, no ECOC (the head covers MAX_CLASSES directly). ``tools/check_port.py`` checks it against upstream.
 Optimizer, schedule and data stream: TabICLv2 stage 1 as in nanotabiclv2-mainref (Muon, warmup-cosine).
+
+Record 5 (see README): ``predict`` applies deterministic column rules first (``preprocess``: target encoding of
+high-cardinality categoricals, robust asinh, missingness indicators, no date columns); training is faster through
+rank-balanced prior shapes, regional + warm-up compilation, a cached RoPE table, memory-efficient attention in the
+cell blocks and asynchronous micro-batch copies.
 """
 from __future__ import annotations
 
@@ -64,8 +69,7 @@ MISS_IND_MAX = 10  # missingness indicator columns: at most this many ...
 MISS_IND_MIN = 0.01  # ... of the columns whose train missing rate is within [MISS_IND_MIN, 1 - MISS_IND_MIN]
 ASINH_CATEGORICAL = False  # also apply the robust asinh to (not target-encoded) categorical code columns
 CONFIG = dict(num_classes=MAX_CLASSES, cell_dim=128, embed_layers=3, embed_heads=4, inducing_points=128,
-              group_size=3, frequencies=32, raw_features=True, readout_tokens=4, icl_dim=512, icl_layers=12, icl_heads=8,
-              cell_norm_affine=False)
+              group_size=3, frequencies=32, raw_features=True, readout_tokens=4, icl_dim=512, icl_layers=12, icl_heads=8)
 TINY = dict(cell_dim=16, embed_layers=1, inducing_points=8, frequencies=4, icl_dim=64, icl_layers=1, icl_heads=2)
 
 # ============================================================================================ model
@@ -131,21 +135,16 @@ def attend(q: Tensor, k: Tensor, v: Tensor, efficient: bool = False) -> Tensor:
 
 
 class Block(nn.Module):
-    """Pre-norm cross-attention block: x = q + attn(norm(q), norm(kv)); x = x + mlp(x). QK RMS-normed per head.
-
-    ``affine=False`` (the cell blocks): the three pre-norms have no gain. Each feeds a linear layer, which can absorb
-    a per-channel gain, and the gain's weight-gradient reduction over every cell was ~10 % of the GPU step."""
+    """Pre-norm cross-attention block: x = q + attn(norm(q), norm(kv)); x = x + mlp(x). QK RMS-normed per head."""
 
     def __init__(self, dim: int, heads: int, scale: LogScale | None = None, use_rope: bool = False,
-                 affine: bool = True, efficient_attention: bool = False):
+                 efficient_attention: bool = False):
         super().__init__()
         self.heads, self.use_rope, self.scale, self.efficient = heads, use_rope, scale, efficient_attention
-        self.q_norm = nn.RMSNorm(dim, elementwise_affine=affine)
-        self.kv_norm = nn.RMSNorm(dim, elementwise_affine=affine)
+        self.q_norm, self.kv_norm = nn.RMSNorm(dim), nn.RMSNorm(dim)
         self.qkv = nn.Linear(dim, 3 * dim)
         self.out = nn.Linear(dim, dim)
-        self.mlp = nn.Sequential(nn.RMSNorm(dim, elementwise_affine=affine), nn.Linear(dim, 2 * dim), nn.GELU(),
-                                 nn.Linear(2 * dim, dim))
+        self.mlp = nn.Sequential(nn.RMSNorm(dim), nn.Linear(dim, 2 * dim), nn.GELU(), nn.Linear(2 * dim, dim))
         for lin in (self.out, self.mlp[-1]):
             nn.init.zeros_(lin.weight)
             nn.init.zeros_(lin.bias)
@@ -169,13 +168,13 @@ class Block(nn.Module):
 class InducedBlock(nn.Module):
     """Set-transformer ISAB: M learned points attend to the context, then the queries attend to the points."""
 
-    def __init__(self, dim: int, heads: int, points: int, affine: bool = True, efficient_attention: bool = False):
+    def __init__(self, dim: int, heads: int, points: int, efficient_attention: bool = False):
         super().__init__()
         self.inducing_points = nn.Parameter(torch.empty(points, dim))
         nn.init.trunc_normal_(self.inducing_points, std=0.02)
-        self.inducing = Block(dim, heads, scale=LogScale(heads, factor=_LS_FACTOR_COL or _LS_FACTOR), affine=affine,
+        self.inducing = Block(dim, heads, scale=LogScale(heads, factor=_LS_FACTOR_COL or _LS_FACTOR),
                               efficient_attention=efficient_attention)
-        self.output = Block(dim, heads, affine=affine, efficient_attention=efficient_attention)
+        self.output = Block(dim, heads, efficient_attention=efficient_attention)
 
     def forward(self, q: Tensor, kv: Tensor) -> Tensor:
         return self.output(q, self.inducing(self.inducing_points, kv))
@@ -212,19 +211,19 @@ class CellEmbedding(nn.Module):
 
 class RowEmbedding(nn.Module):
     def __init__(self, num_classes, cell_dim, embed_layers, embed_heads, inducing_points, group_size, frequencies,
-                 readout_tokens, raw_features=False, cell_norm_affine=True, **_):
+                 readout_tokens, raw_features=False, **_):
         super().__init__()
         self.cell = CellEmbedding(cell_dim, group_size, frequencies, raw_features=raw_features)
         self.y_emb = nn.Embedding(num_classes, cell_dim)
         self.readout = nn.Parameter(torch.empty(readout_tokens, cell_dim))
         nn.init.trunc_normal_(self.readout, std=0.02)
         hd = cell_dim // embed_heads
-        self.col_blocks = nn.ModuleList(InducedBlock(cell_dim, embed_heads, inducing_points, affine=cell_norm_affine,
-                                                     efficient_attention=True) for _ in range(embed_layers))
+        self.col_blocks = nn.ModuleList(InducedBlock(cell_dim, embed_heads, inducing_points, efficient_attention=True)
+                                        for _ in range(embed_layers))
         self.row_blocks = nn.ModuleList(Block(cell_dim, embed_heads,
                                               LogScale(embed_heads, hd, 64, cap=_CAP_ROW,
                                                        factor=_LS_FACTOR_ROW or _LS_FACTOR),
-                                              use_rope=True, affine=cell_norm_affine, efficient_attention=True)
+                                              use_rope=True, efficient_attention=True)
                                         for _ in range(embed_layers))
         self.norm = nn.RMSNorm(cell_dim)
 
@@ -787,10 +786,9 @@ def main() -> None:
     if master:
         print(f"phase: model+opt ready {time.time() - t0:.1f}s", flush=True)
     # Replay: of the rank's per-step datasets, ``replay`` micro-batches are GPU-augmented views of recent fresh
-    # micro-batches; only the rest comes from the CPU prior. The step is CPU-bound (prior generation and the two
-    # training processes descheduled among the workers), so this cuts CPU demand while the GPU still sees a full
-    # batch every step. The long-context phase generates up to 4096-row tables and is the most CPU-heavy, so it
-    # replays more.
+    # micro-batches; only the rest comes from the CPU prior. It was introduced when the step was CPU-bound; on
+    # 2x RTX PRO 6000 the step is now GPU-bound (a run on cached batches without workers has the same step time),
+    # and replay keeps the CPU load low. The long-context phase generates up to 4096-row tables and replays more.
     per_rank = args.batch_size // world
     replays = tuple(min(r, per_rank // max(args.group_size, args.micro_batch_size) - 1)
                     for r in (args.replay, args.replay_long))
