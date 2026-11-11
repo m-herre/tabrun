@@ -5,7 +5,7 @@
 err    = TabArena metric_error: 1 - ROC AUC (binary), log-loss (multiclass)
 r      = exp(mean over tasks of log((err + EPS) / (err_catboost + EPS)));   target r <= 1 (CatBoost-default level)
 run    = time (run.sh clock) at its first snapshot on the 250-step grid with r <= 1 (eval/watch.py -> crossing.json)
-record = every seed in launched.txt (slurm/record.sh), seeds 0..k-1 with k >= 3, all cross; time = mean crossing
+record = every seed in launched.txt (slurm/record.sh), seeds 0..k-1 with k >= 8, all cross; time = mean crossing
          time; to replace a record, the times must also be lower than the previous record's in a one-sided Welch
          t-test with p < 0.05, on the same GPU type
 """
@@ -19,7 +19,7 @@ from sklearn.metrics import log_loss, roc_auc_score
 
 EPS = 1e-2  # above CatBoost's own seed noise on near-perfect tasks
 TARGET = 1.0
-MIN_SEEDS, P_MAX = 3, 0.05
+MIN_SEEDS, P_MAX = 8, 0.05  # 8 seeds since 2026-11-11 (records 0-5: 3)
 
 
 def task_error(metric: str, y: np.ndarray, proba: np.ndarray) -> float:

@@ -40,9 +40,12 @@ eval in the shortest end-to-end time on 2x RTX PRO 6000.
    stop when `STOP` exists. `load_model` must accept these files.
 7. **Hardware:** `slurm/run.sbatch`: 2x RTX PRO 6000, 64 CPU cores, 256 GB RAM (watcher: 1 extra GPU).
 8. **Record:** launch with `slurm/record.sh`, which logs every seed in `runs/NAME/launched.txt`. Every launched
-   seed counts: seeds 0..k-1 with k >= 3, all must cross. The record time is the mean crossing time. To replace a
+   seed counts: seeds 0..k-1 with k >= 8, all must cross. The record time is the mean crossing time. To replace a
    record, the new times must also be lower than the previous record's in a one-sided Welch t-test with p < 0.05,
-   on the same GPU type. `python eval/metrics.py runs/NAME --prev records/OLD` does the check.
+   on the same GPU type. `python eval/metrics.py runs/NAME --prev records/OLD` does the check. Records 0-5 were
+   set under an earlier k >= 3 rule. The 8-seed rule (2026-11-11, `MIN_SEEDS` in `eval/metrics.py`) is a
+   protocol decision: with 3 seeds and a seed-to-seed spread of 10-20% of the mean, the test only detected
+   speed-ups of about 30% or more.
 9. Not enforced by code (review): training reads no files besides the repo code, and `--seed` drives all
    randomness. A full sandbox (no data, no network) is planned.
 
@@ -61,14 +64,14 @@ eval in the shortest end-to-end time on 2x RTX PRO 6000.
 
 ```bash
 uv sync                                             # torch 2.9.1 + cu128
-slurm/record.sh NAME "0 1 2" --steps N              # a training job (2 GPUs) per seed + one watcher job (1 GPU)
+slurm/record.sh NAME "0 1 2 3 4 5 6 7" --steps N    # a training job (2 GPUs) per seed + one watcher job (1 GPU)
 python tools/curve.py runs/NAME/seed0               # r against step and clock, live
 python eval/metrics.py runs/NAME [--prev records/OLD]  # record check
 sbatch slurm/eval.sbatch CKPT                       # eval any checkpoint
 ```
 
-To reproduce record 5 with a fresh run name (the record settings are the defaults in `train.py`; the watcher
-reads the eval data from `$TABRUN_DATA`):
+To reproduce record 5 (set under the 3-seed rule) with a fresh run name (the record settings are the defaults in
+`train.py`; the watcher reads the eval data from `$TABRUN_DATA`):
 
 ```bash
 bash slurm/record.sh NAME "0 1 2" --steps 5000
