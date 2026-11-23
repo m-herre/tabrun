@@ -37,7 +37,7 @@ statistical record rule (8 seeds, one-sided Welch test). See [Credits](#credits-
 - [Leaderboard](#leaderboard)
 - [Target](#target) and [rules](#rules)
 - [Run it](#run-it)
-- [Notes on records 3 to 5](#notes-on-records-3-to-5)
+- [How the current record trains](#how-the-current-record-trains)
 - [Repository layout](#repository-layout)
 - [Credits and lineage](#credits-and-lineage)
 
@@ -155,11 +155,12 @@ python eval/metrics.py runs/NAME [--prev records/OLD]  # record check
 sbatch slurm/eval.sbatch CKPT                       # eval any checkpoint
 ```
 
-To reproduce record 5 (set under the 3-seed rule) with a fresh run name (the record settings are the defaults in
-`train.py`; the watcher reads the eval data from `$TABRUN_DATA`):
+To reproduce record 7 with a fresh run name (the record settings are the defaults in `train.py`; the watcher reads
+the eval data from `$TABRUN_DATA`, see [Repository layout](#repository-layout)):
 
 ```bash
-bash slurm/record.sh NAME "0 1 2" --steps 5000
+export TABRUN_DATA=/path/to/tabrun-data
+bash slurm/record.sh NAME "0 1 2 3 4 5 6 7"
 ```
 
 - `--steps` sets the length of the cosine schedule; the run usually stops earlier, at its crossing.
@@ -173,68 +174,66 @@ bash slurm/record.sh NAME "0 1 2" --steps 5000
 - `eval/run_eval.py` writes `eval-<ckpt>.json` with r, the win rate against CatBoost, r per slice and the error
   of every task. `run.sh` writes `train.log` and `train_time.json` (wall time of the whole run).
 
-## Notes on records 3 to 5
+## How the current record trains
 
-<details>
-<summary><b>Record 5</b>: prediction-time column rules, a 5k schedule and 25% faster steps</summary>
+This is the pipeline of record 7 (`train.py` and `prior.py` at the repository root). Each record's commit and
+leaderboard row describe what it changed; this section describes the whole result.
 
-- **Prediction-time column rules.** `Model.predict` runs `preprocess` before the prior's standardisation. The
-  rules are deterministic, the same for every task, and use only the train rows, the train labels and
-  `col_types`; test rows stay independent of each other.
-  - Binary tasks: a categorical column with at least 50 train levels becomes an out-of-fold smoothed target
-    encoding (pseudo-count 10 towards the train positive rate; train rows are encoded from the other folds of a
-    5-fold split by row index, test rows from all train rows; missing is a level of its own). The prior emits
-    at most 9 levels, so ordinal codes over thousands of levels (amazon, kickstarter, ...) were noise.
-  - Numeric columns: `asinh((x - median) / (IQR / 1.349))`, with a MAD fallback. The eval has tails of up to
-    ~100 standard deviations; the prior (clamped at 4 sigma) never shows them, and after standardisation they
-    squash the rest of the column.
-  - Indicator columns for up to 10 columns with a train missing rate in [1%, 99%], most balanced first. The prior
-    never emits NaN, and the train-mean imputation erased informative missingness.
-  - Date columns are dropped: in temporal splits the test dates lie outside the train range.
+**Run and clock.** `run.sh` starts the clock and launches two ranks with `torchrun`, one per GPU. Each rank starts 45
+prior worker processes. Its training thread and autograd thread each get two CPU cores of their own (`--pin`), so the
+workers cannot slow down the step. While the workers start, a forward/backward pass on a synthetic micro-batch
+compiles the model. Each attention block and the cell embedding are compiled on their own with dynamic shapes, and
+the Inductor autotune is kept short.
 
-  On the six record-4 bracket checkpoints, these rules alone lower r from 0.999 to 0.975 (paired, -2.4%).
-- **Schedule.** A 5,000-step cosine instead of 12,000 steps. Record 4 crossed with the LR still at 47-67% of its
-  peak; the shorter schedule anneals before the crossing. In dry runs of this code (same seed, same data
-  stream), seed 1 crossed at step 5,250 with 12,000 steps and at 4,000 with 6,000; seed 0 at 3,750 with 12,000
-  and 3,500 with 5,000.
-- **Throughput.** The model, its numerics and the prior distribution are unchanged. Steps take 0.27 s before the
-  long-context phase and 0.31 s in it (record 4: 0.36 s and 0.41 s), and the first step comes at ~70 s (record
-  4: ~115 s).
-  - Rank-balanced prior shapes: the group shapes (rows, train rows, features) of step s are drawn from
-    `(seed, s)` alone, so both ranks get the same work in each step; their datasets stay different. Before, the
-    rank with the smaller tables waited in the gradient all-reduce (about -18% step time).
-  - Regional compilation: each attention `Block` and the `CellEmbedding` are compiled on their own
-    (`dynamic=True`), and a forward/backward pass on a synthetic micro-batch compiles them while the prior
-    workers start.
-  - The RoPE table is computed once per forward instead of in every row block (-3.7% step time).
-  - Memory-efficient SDPA in the cell blocks (head dim 32), where it beats flash attention (-1.4%).
-  - The workers yield contiguous micro-batches, copied asynchronously from pinned memory (-0.7%).
-  - The CUDA-graph Muon capture uses `capture_error_mode="thread_local"`, because the pin-memory thread
-    allocates while the graph is captured.
+**Training data (`prior.py`, unchanged since record 6).** The tables are synthetic: TabICLv2's graph_scm prior
+(random causal graphs with random functions, Kumaraswamy warping and random categorical and label converters),
+generated on the CPU during the run. The tables of step s are seeded from `(seed, rank, s)`, so the stream does not
+depend on the number of workers and a resume continues it exactly. The table shapes of a step depend only on
+`(seed, s)`, so both ranks get the same amount of work.
+- Steps 0-1,999: tables of up to 1,024 rows and 1-100 features, with 30-90% of the rows as the labelled context.
+- From step 2,000 on (long-context phase): log-uniform 512-4,096 rows, at most 105k cells per table.
+- Only a quarter of each step's tables are freshly generated. The others are views of the last 16 groups, made on
+  the GPU: new column order, new class codes and a new context/query split of the rows. This halves the load on
+  the prior workers, which would otherwise compete with the training threads for the CPU.
 
-The model (27.0M parameters), the prior, global batch 64, micro-batch 8, LR 0.0012, EMA 0.995 and one forward pass
-of the EMA model at prediction are unchanged. Tried and dropped: weightless RMSNorm in the cell blocks (2.4% faster
-steps but 1-3% worse r per step), a 256..1024-row first phase, asinh in the training prior, one-hot categoricals,
-feature selection, a logit temperature and a context cap at prediction. The three-seed Welch p-value against
-record 4 is 0.0055. The H200 dry runs are proxies only; the record times are from the official 2x RTX PRO 6000
-run `runs/r5` (commit `62247c6`, `code_sha256` 564567722fbd2fa6, identical to the root `train.py` and `prior.py`).
-The watcher of that run got a GPU only after training, so every seed trained the full 5,000 steps; the crossing
-times come from the snapshot clock and do not depend on when the watcher ran.
+**Model (17.9M parameters, from the Kumo Tabular "small" architecture).**
+1. *Cell embedding.* Each cell gets a Fourier embedding of its standardised value and the raw value (clipped and
+   signed-log1p). It also gets two views computed from the labelled context of its column:
+   - its centred rank among the context cells, which is invariant to monotone transformations, the way a tree's
+     split thresholds are;
+   - the local class evidence of its 16-bin rank neighbourhood: how much the class frequencies there differ from
+     the column's marginal, shrunk towards zero. A context cell's own label is left out of its count, so it sees
+     exactly what a query cell of the same value sees.
+2. *Cell layers (3, width 64).* Column blocks are induced attention over the rows: 128 inducing points summarise
+   the context rows of a column, and every cell of the column reads them. Row blocks attend across the features
+   of a row and write 4 readout tokens. For the first 4,000 steps a wide table gets one cell token per 2-3 columns
+   (training only; prediction uses every column).
+3. *In-context transformer (8 layers, width 512).* One token per row; context rows carry their label embedding,
+   and 16 learned unlabelled rows act as extra memory. The first 4 layers update context and query rows. The last
+   4 refine only the queries against the fixed context from layer 4. Query rows never attend to each other.
 
-</details>
+**Optimisation.**
+- Global batch 32: one pass of 16 tables per rank in the first phase, two passes of 8 in the long-context phase.
+- Muon with matched AdamW RMS and weight decay 0.01. FP32 weights and momentum, BF16 Newton-Schulz products, the
+  whole update as one CUDA graph. No gradient clipping.
+- LR 1.2e-3, 1% warm-up, a 6,000-step cosine. A run that has not crossed by then continues with up to two restart
+  cycles of 3,000 steps from 0.4× the LR.
+- EMA of the weights (decay 0.995); snapshots hold both, evaluation and prediction use the EMA weights.
+- DDP with BF16-compressed 8 MB buckets, no per-step host synchronisation.
 
-<details>
-<summary><b>Records 3 and 4</b>: found by an automated LLM-agent search</summary>
+**Prediction (`Model.predict`).** One forward pass of the EMA model per task. Before it, deterministic column rules
+that use only the train rows, the train labels and `col_types`:
+- for binary tasks, out-of-fold target encoding of categoricals with at least 50 levels;
+- a robust asinh of numeric columns;
+- up to 10 missingness indicator columns;
+- date columns are dropped;
+- per-column standardisation from the train rows, then mean imputation of missing cells.
 
-Record 4 (found by an automated LLM-agent search) added a raw-value cell shortcut (clipped and signed-log1p values next
-to the Fourier embedding), CUDA-graph Muon, the long-context phase for steps 2000..6499, a cheaper prior filter,
-BF16 8 MB DDP buckets, no per-step host synchronisation and batch replay, with a 12,000-step cosine; see its
-commit.
-
-Record 3 (found by an automated LLM-agent search) added a three-layer cell embedding, feature-count power 2, the long-context
-phase for steps 2000..3499, micro-batch 8, 44 workers/rank and train-column imputation; see its commit.
-
-</details>
+**Where the time goes.** In the record-7 runs the first step comes at about 45 s (imports, worker start-up and
+compilation). A step then takes about 45 ms until step 2,000, about 65 ms in the long-context phase while wide tables
+are still strided, and about 85 ms after step 4,000. Seven of the 8 record seeds cross r = 1 between steps 3,000
+and 4,750. One seed plateaued just above r = 1 and crossed only at step 6,750. Such stalls cost the most time and are the
+main risk of the current recipe.
 
 ## Repository layout
 
@@ -255,8 +254,8 @@ phase for steps 2000..3499, micro-batch 8, 44 workers/rank and train-column impu
 | `tools/readme_figures.py`, `tools/readme_logo.py` | tool | the README figures and logo in `assets/` |
 | `slurm/record.sh` | frozen | launches the seeds and one watcher, launch ledger |
 
-The eval data (about 110 MB of `.npz`) is outside git, at `$TABRUN_DATA` (default
-`/path/to/tabrun-data`). `run_eval.py` checks every file against the hashes in `MANIFEST.json`.
+The eval data (about 110 MB of `.npz`) is outside git, at `$TABRUN_DATA`. Set it: the default in `run_eval.py`,
+`/path/to/tabrun-data`, has moved to `/path/to/tabrun-data`. `run_eval.py` checks every file against the hashes in `MANIFEST.json`.
 To rebuild the data: `sbatch slurm/export.sbatch` (needs the tabarena-latest environment and its data caches).
 
 ## Credits and lineage
