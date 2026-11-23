@@ -13,7 +13,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "assets")
 RECORDS = [  # (label, folder)
     ("0", "20261017_r0"), ("1", "20261017_r1"), ("2", "20261017_r2"), ("3", "20261019_r3"),
-    ("4", "20261030_r4"), ("5", "20261111_r5x8"), ("6", "20261111_r6"),
+    ("4", "20261030_r4"), ("5", "20261111_r5x8"), ("6", "20261111_r6"), ("7", "20261123_r7"),
 ]
 THEMES = {
     "light": dict(bg="#ffffff", ink="#0b0b0b", ink2="#52514e", muted="#8a8984", grid="#e6e5e0",
@@ -94,8 +94,8 @@ def fig_records(mode):
     ax.set_ylabel("hours to reach CatBoost (r ≤ 1)")
     ax.set_ylim(0, 4.3)
     ax.set_xlim(-0.6, len(RECORDS) - 0.4)
-    total = st.mean(s["c"]["time_s"] for s in DATA["0"]) / st.mean(s["c"]["time_s"] for s in DATA["6"])
-    title(fig, th, f"From 3.1 hours to 11 minutes: {total:.0f}× faster in under four weeks",
+    total = st.mean(s["c"]["time_s"] for s in DATA["0"]) / st.mean(s["c"]["time_s"] for s in DATA[RECORDS[-1][0]])
+    title(fig, th, f"From 3.1 hours to 5 minutes: {total:.0f}× faster in under six weeks",
           "Bar = mean crossing time on 2× RTX PRO 6000, dots = individual seeds (3 seeds for records 0–4, 8 from record 5 on)")
     save(fig, "records", mode)
 

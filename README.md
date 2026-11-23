@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img alt="record: 10.9 min" src="https://img.shields.io/badge/record-10.9%20min-eb6834">
+  <img alt="record: 4.9 min" src="https://img.shields.io/badge/record-4.9%20min-eb6834">
   <img alt="from 3.06 h, 17x faster" src="https://img.shields.io/badge/record%200-3.06%20h-2a78d6">
   <img alt="target: CatBoost-default" src="https://img.shields.io/badge/target-CatBoost--default-52514e">
   <img alt="hardware: 2x RTX PRO 6000" src="https://img.shields.io/badge/hardware-2%C3%97%20RTX%20PRO%206000-52514e">
@@ -15,7 +15,7 @@
 **How fast can you train a tabular foundation model from nothing?** tabrun trains a tabular in-context classifier
 from a random init, only on synthetic tables generated during the run, until it matches default CatBoost on 98
 real classification tasks from TabArena. The clock counts everything from imports to the last snapshot. The
-current record is **10.9 minutes** (mean over 8 seeds) on 2× RTX PRO 6000. The first record took 3.06 hours.
+current record is **4.9 minutes** (mean over 8 seeds) on 2× RTX PRO 6000. The first record took 3.06 hours.
 
 The format follows [modded-nanogpt](https://github.com/KellerJordan/modded-nanogpt) and the
 [nanoTabPFN speedrun](https://github.com/borawhocodess/modded-nanotabpfn), which grew out of
@@ -27,7 +27,7 @@ statistical record rule (8 seeds, one-sided Welch test). See [Credits](#credits-
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/records-dark.svg">
-    <img alt="Mean crossing time per record: 3.06 h, 1.87 h, 1.42 h, 56 min, 39 min, 20 min, 11 min" src="assets/records-light.svg" width="860">
+    <img alt="Mean crossing time per record: 3.06 h, 1.87 h, 1.42 h, 56 min, 39 min, 20 min, 11 min, 5 min" src="assets/records-light.svg" width="860">
   </picture>
 </p>
 
@@ -97,6 +97,7 @@ one-sided Welch t-test (p < 0.05).
 | 5 | **0.34 h** (1,211 s) | 0.26 h / 3,000; 0.36 h / 4,250; 0.39 h / 4,500 | Prediction-time column rules (out-of-fold target encoding of high-cardinality categoricals on binary tasks, robust asinh of numeric columns, up to 10 missingness indicators, no date columns), 5k cosine schedule, rank-balanced prior shapes, regional + warm-up compilation, RoPE table once per forward, memory-efficient attention in the cell blocks, asynchronous pinned micro-batches; 48% less time, Welch p = 0.0055 | 2026-11-11 | `records/20261111_r5` |
 | 5 (8 seeds) | **0.33 h** (1,189 s) | 0.28 h / 3,250; 0.30 h / 3,500; 0.28 h / 3,250; 0.37 h / 4,250; 0.34 h / 4,000; 0.43 h / 5,000; 0.34 h / 4,000; 0.30 h / 3,500 | Record-5 code re-measured under the 8-seed rule with `--steps 6000` (at 5,000 steps seed 5 would most likely not have crossed); the Welch reference for record 6 | 2026-11-11 | `records/20261111_r5x8` |
 | 6 | **0.18 h** (653 s) | 0.18 h / 5,000; 0.13 h / 3,750; 0.18 h / 5,000; 0.22 h / 6,000; 0.17 h / 4,750; 0.17 h / 4,750; 0.20 h / 5,500; 0.22 h / 6,000 | Progressive column resolution: for the first 4,000 steps tables wider than 16/48 columns get one cell token per 2/3 columns (training only; prediction and later steps use every column), batch 32 with an 8k cosine, long-context prior phase from step 2,000 to the end, one fresh and one replayed micro-batch per rank and step, restart cosine cycles for runs that have not crossed after 8k steps (none needed); prior unchanged; 45% less time than record 5 (8 seeds), Welch p = 1.2e-5 | 2026-11-11 | `records/20261111_r6` |
+| 7 | **0.08 h** (297 s) | 0.07 h / 3,500; 0.06 h / 3,000; 0.09 h / 4,500; 0.14 h / 6,750; 0.07 h / 4,000; 0.07 h / 3,500; 0.09 h / 4,750; 0.08 h / 4,250 | Found by an automated LLM-agent search: train-rank view of every cell and leave-one-out local class evidence per column bin as inputs, 16 learned unlabelled context rows in the ICL stack, 6k cosine, 8 ICL layers of which the last 4 refine the queries against a fixed context, flash attention in the column blocks, short Inductor autotune; for the host-bound 2-GPU step: one forward/backward pass of 16 tables per rank in phase 1, pinned trainer threads, a quarter fresh tables (replay of the last 16 groups), half-width cell stack, no gradient clip; prior unchanged; 55% less time than record 6, Welch p = 5.2e-6. Seeds 0-3 were evaluated after training (the first watcher could not find the eval data, the second no free GPU); the crossing clocks come from the snapshots as always | 2026-11-23 | `records/20261123_r7` |
 
 ## Target
 
@@ -140,7 +141,7 @@ one-sided Welch t-test (p < 0.05).
    set under an earlier k >= 3 rule. The 8-seed rule (2026-11-11, `MIN_SEEDS` in `eval/metrics.py`) is a
    protocol decision: with 3 seeds and a seed-to-seed spread of 10-20% of the mean, the test only detected
    speed-ups of about 30% or more. The first 8-seed reference is the 8-seed re-measurement of the record-5 code
-   (`records/20261111_r5x8`, row "5 (8 seeds)"); record 6 is checked with `--prev records/20261111_r5x8`.
+   (`records/20261111_r5x8`, row "5 (8 seeds)"); record 6 is checked with `--prev records/20261111_r5x8`, record 7 with `--prev records/20261111_r6`.
 9. Not enforced by code (review): training reads no files besides the repo code, and `--seed` drives all
    randomness. A full sandbox (no data, no network) is planned.
 
