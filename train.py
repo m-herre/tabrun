@@ -8,7 +8,7 @@ Model: the NVIDIA Kumo Tabular "small" architecture (structured-data-models @ f2
 reduced to its training path: Fourier cell embedding -> interleaved column (induced attention over rows) and
 row (attention over features + readout tokens) blocks -> ICL transformer over rows. Numerical cells only, no
 KV cache, no ECOC (the head covers MAX_CLASSES directly). ``tools/check_port.py`` checks it against upstream.
-Optimizer, schedule and data stream: TabICLv2 stage 1 as in nanotabiclv2-mainref (Muon, warmup-cosine).
+Optimizer, schedule and data stream: TabICLv2 stage 1 (Muon, warmup-cosine).
 
 The README ("How the current record trains") describes the whole record-7 recipe; the leaderboard and the record
 commits say what each record changed. In short:
@@ -612,7 +612,7 @@ def newton_schulz5(G: Tensor, steps: int = 5) -> Tensor:
 
 class Muon(torch.optim.Optimizer):
     """Muon on every parameter (reshaped to 2D), nesterov momentum, decoupled weight decay, lr scaled to match
-    AdamW's update RMS (Moonlight). As TabICLv2 / nanotabiclv2-mainref."""
+    AdamW's update RMS (Moonlight). As in TabICLv2."""
 
     def __init__(self, params, lr, weight_decay=0.01, momentum=0.9, matched_adamw_rms=0.2,
                  bf16=False):

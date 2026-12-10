@@ -1,4 +1,7 @@
 tabrun
+Copyright 2026 Markus Herre
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
 
 train.py contains code adapted from NVIDIA structured-data-models
 (https://github.com/NVIDIA/structured-data-models, commit f20f287e28ee6bba069b2e4fa1248113f6f128a6),

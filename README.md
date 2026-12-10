@@ -10,6 +10,7 @@
   <img alt="from 3.06 h, 17x faster" src="https://img.shields.io/badge/record%200-3.06%20h-2a78d6">
   <img alt="target: CatBoost-default" src="https://img.shields.io/badge/target-CatBoost--default-52514e">
   <img alt="hardware: 2x RTX PRO 6000" src="https://img.shields.io/badge/hardware-2%C3%97%20RTX%20PRO%206000-52514e">
+  <a href="LICENSE"><img alt="license: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-52514e"></a>
 </p>
 
 **How fast can you train a tabular foundation model from nothing?** tabrun trains a tabular in-context classifier
@@ -24,6 +25,12 @@ three things: a larger model family and prior (Kumo Tabular + the TabICLv2 prior
 instead of Random Forest, on the BeyondArena-lite tasks with their own grouped and temporal splits), and a
 statistical record rule (8 seeds, one-sided Welch test). See [Credits](#credits-and-lineage).
 
+> [!NOTE]
+> tabrun is a hobby project and an open challenge, not a scientific contribution. The protocol has not been
+> peer-reviewed, and the records are engineering results on one cluster. A model at r <= 1 here is not shown to be
+> as good as CatBoost on tabular data in general. Read the [caveats](#caveats) before you draw conclusions from the
+> numbers. New records are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/records-dark.svg">
@@ -36,10 +43,13 @@ statistical record rule (8 seeds, one-sided Welch test). See [Credits](#credits-
 - [What the records show](#what-the-records-show)
 - [Leaderboard](#leaderboard)
 - [Target](#target) and [rules](#rules)
-- [Run it](#run-it)
+- [Run it](#run-it): [setup](#setup), [eval data](#eval-data), [with Slurm](#with-slurm),
+  [without Slurm](#without-slurm)
 - [How the current record trains](#how-the-current-record-trains)
+- [Caveats](#caveats)
 - [Repository layout](#repository-layout)
 - [Credits and lineage](#credits-and-lineage)
+- [Citation](#citation) and [license](#license)
 
 ## What the records show
 
@@ -114,7 +124,7 @@ one-sided Welch t-test (p < 0.05).
 ## Rules
 
 1. Training data is synthetic and is generated inside the timed run. No real tables, no network, no files
-   from `eval/` or `$TABRUN_DATA` in `train.py` or `prior.py`.
+   from `eval/`, `data/` or `$TABRUN_DATA` in `train.py` or `prior.py`.
 2. No pretrained weights. Every record starts from a random init.
 3. Inference is fixed. The harness calls `model.predict(X_train, y_train, X_test, col_types, n_classes)` once per
    task, in a worker process that never gets the test labels. `col_types` marks each column: 0 numeric, 1
@@ -147,21 +157,70 @@ one-sided Welch t-test (p < 0.05).
 
 ## Run it
 
-```bash
-uv sync                                             # torch 2.9.1 + cu128
-slurm/record.sh NAME "0 1 2 3 4 5 6 7" --steps N    # a training job (2 GPUs) per seed + one watcher job (1 GPU)
-python tools/curve.py runs/NAME/seed0               # r against step and clock, live
-python eval/metrics.py runs/NAME [--prev records/OLD]  # record check
-sbatch slurm/eval.sbatch CKPT                       # eval any checkpoint
-```
+### Setup
 
-To reproduce record 7 with a fresh run name (the record settings are the defaults in `train.py`; the watcher reads
-the eval data from `$TABRUN_DATA`, see [Repository layout](#repository-layout)):
+You need Linux, [uv](https://docs.astral.sh/uv/), an NVIDIA driver for CUDA 12.8 and, for the record setup, two
+GPUs for training plus one for the live evaluation. The step time depends on the CPU too: the record machine has 64
+cores, and the prior is generated on the CPU during the run.
 
 ```bash
-export TABRUN_DATA=/path/to/tabrun-data
-bash slurm/record.sh NAME "0 1 2 3 4 5 6 7"
+git clone https://github.com/m-herre/tabrun && cd tabrun
+uv sync                                  # Python env in .venv: torch 2.9.1 + cu128, numpy, scipy, scikit-learn
 ```
+
+### Eval data
+
+The 98 eval tasks (about 110 MB of `.npz`) are not in this repository. Build them once with TabArena.
+`tools/export_ba.py` downloads the BeyondArena tasks from Hugging Face, applies the frozen rules in its docstring,
+writes one file per task and rewrites `eval/MANIFEST.json` with the sha256 of every file. Build in an environment of
+its own, not in tabrun's `.venv`:
+
+```bash
+git clone https://github.com/autogluon/tabarena /path/to/tabarena && cd /path/to/tabarena
+git checkout 590b351e                    # the TabArena version the data was exported with
+uv venv --seed --python 3.12 && uv pip install --prerelease=allow -e "./packages/tabarena[benchmark]"
+cd -                                     # back to tabrun
+/path/to/tabarena/.venv/bin/python tools/export_ba.py --out data      # or: sbatch slurm/export.sbatch
+git diff --exit-code eval/MANIFEST.json  # no output: your data is bit-identical to the frozen benchmark
+```
+
+If `git diff` shows changes, your export differs from the frozen data, for example through a different TabArena or
+pandas version. Restore the frozen manifest with `git checkout eval/MANIFEST.json`. The harness then refuses the
+differing files, so you can't use them for a record by mistake; please open an issue. The export needs a lot of
+memory for the largest tasks (`slurm/export.sbatch` asks for 300 GB). The harness reads the data from `data/` in
+the repository, or from `$TABRUN_DATA` if set.
+
+### With Slurm
+
+Set the partition and GPU type in `slurm/*.sbatch` for your cluster (they are hardware settings, not rules). Then:
+
+```bash
+slurm/record.sh NAME "0 1 2 3 4 5 6 7"            # one training job (2 GPUs) per seed + one watcher job (1 GPU)
+uv run python tools/curve.py runs/NAME/seed0      # r against step and clock, live
+uv run python eval/metrics.py runs/NAME --prev records/20261123_r7   # record check against record 7
+sbatch slurm/eval.sbatch CKPT                     # eval any checkpoint
+```
+
+The record settings are the defaults in `train.py`, so the first command reproduces record 7 under a new run name.
+
+### Without Slurm
+
+`slurm/record.sh` only launches `run.sh` once per seed and `eval/watch.py` once per run. On a single machine with
+three GPUs, do the same by hand. Write every seed you start to `launched.txt`, because the record check counts them
+all:
+
+```bash
+mkdir -p runs/NAME && echo 0 >> runs/NAME/launched.txt
+CUDA_VISIBLE_DEVICES=0,1 ./run.sh runs/NAME/seed0 --seed 0 &       # timed training on 2 GPUs
+CUDA_VISIBLE_DEVICES=2 .venv/bin/python -u eval/watch.py runs/NAME/seed0   # live eval on a third GPU
+```
+
+With only two GPUs, train first and evaluate afterwards. The crossing time comes from the clock stored in each
+snapshot, so the watcher can also run after training: `.venv/bin/python eval/watch.py runs/NAME/seed0`. Without
+the live watcher the run does not stop at its crossing. It trains to the end of its schedule and keeps every
+snapshot (a few hundred MB each, with the optimizer state) until the watcher cleans up.
+
+### Notes
 
 - `--steps` sets the length of the cosine schedule; the run usually stops earlier, at its crossing.
 - Snapshots hold the full state (weights, Muon momentum, step, args, world size). The watcher keeps only the
@@ -173,6 +232,9 @@ bash slurm/record.sh NAME "0 1 2 3 4 5 6 7"
   The time at that step is in the original run's `log.jsonl`.
 - `eval/run_eval.py` writes `eval-<ckpt>.json` with r, the win rate against CatBoost, r per slice and the error
   of every task. `run.sh` writes `train.log` and `train_time.json` (wall time of the whole run).
+- `run.sh` disables NCCL peer-to-peer transfers (`NCCL_P2P_DISABLE=1`), because 2-rank P2P returned wrong data on
+  the record cluster. That rule is part of the frozen clock setup. It may cost a little speed on machines where P2P
+  works.
 
 ## How the current record trains
 
@@ -253,10 +315,41 @@ main risk of the current recipe.
 | `tools/curve.py` | tool | r against step and clock for a run |
 | `tools/readme_figures.py`, `tools/readme_logo.py` | tool | the README figures and logo in `assets/` |
 | `slurm/record.sh` | frozen | launches the seeds and one watcher, launch ledger |
+| `slurm/*.sbatch` | hardware | Slurm jobs for training, the watcher, eval, export and the CatBoost reference |
+| `records/` | results | one folder per record: launch ledger, crossing, logs, eval JSONs and the exact code of every seed |
 
-The eval data (about 110 MB of `.npz`) is outside git, at `$TABRUN_DATA`. Set it: the default in `run_eval.py`,
-`/path/to/tabrun-data`, has moved to `/path/to/tabrun-data`. `run_eval.py` checks every file against the hashes in `MANIFEST.json`.
-To rebuild the data: `sbatch slurm/export.sbatch` (needs the tabarena-latest environment and its data caches).
+The eval data is not in git (see [Eval data](#eval-data)).
+
+**Provenance.** Every seed folder in `records/` holds the exact `train.py` and `prior.py` that ran, and `meta.json`
+holds their hash (`code_sha256`) and the hash of `pyproject.toml` + `uv.lock` (`env_sha256`). The root `train.py`
+and `prior.py` are the record-7 code with comments and docstrings rewritten for this public release. The program
+is the same (equal syntax trees without docstrings and help texts), but a new run's `code_sha256` will not match
+`records/20261123_r7`. The `commit` field in the record files refers to the development history before the public
+release, which was rewritten for this repository. Host names in the record files were replaced by `node-1` and
+`node-2`, and local paths in the logs by relative ones.
+
+## Caveats
+
+tabrun is a fun experiment with honest bookkeeping, not a validated benchmark. Things to keep in mind:
+
+- **The test set is also the stopping rule.** A run stops at the first snapshot with r <= 1 on the same 98 tasks
+  that define the target. There is no held-out task set, and every change, including those found by the automated
+  search, was judged by r on these tasks. Later records may be partly fitted to this benchmark. Reaching r <= 1 here
+  does not show that the model matches CatBoost on other data.
+- **First passage of a noisy score.** r fluctuates from snapshot to snapshot, and the time to the *first* r <= 1
+  rewards noise as well as progress. The 8-seed rule and the Welch test control the spread between seeds, not this
+  effect.
+- **A narrow benchmark.** Classification only, one split per task, train and test capped at 10k rows and 500
+  features. The reference is a single default CatBoost fit (no bagging, no tuning), which is weaker than TabArena's
+  bagged CatBoost-default. The score adds 0.01 to every error, which shrinks the ratios of near-perfect tasks.
+- **Hardware-bound times.** All records ran on one cluster (2× RTX PRO 6000, 64 CPU cores). The step is bound by the
+  host, so the CPU matters as much as the GPU. Times are not comparable across machines.
+- **Fewer seeds early on.** Records 0-5 were set with 3 seeds; the 8-seed rule applies from record 6 on.
+- **Rules checked by review.** Rules 1 and 9 (synthetic data only, no network, no other files, all randomness from
+  `--seed`) are not enforced by a sandbox.
+- **AI-assisted.** Much of the code was written with AI coding assistants. Records 3, 4 and 7 were found by an
+  automated LLM-agent search over `train.py` and `prior.py`, then measured under the same rules as every other
+  record.
 
 ## Credits and lineage
 
@@ -272,12 +365,27 @@ tabrun builds on the work of others:
 - **Model architecture:** NVIDIA Kumo Tabular "small" (`NVIDIA/structured-data-models` @ f20f287, Apache-2.0). See
   `NOTICE`.
 - **Prior, Muon setup and schedule:** [TabICLv2](https://github.com/soda-inria/tabicl) by Jingang Qu, David
-  Holzmüller, Gaël Varoquaux and Marine Le Morvan (tabicl 2.2.0, BSD-3, see `LICENSE-tabicl`), through
-  nanotabiclv2-mainref.
+  Holzmüller, Gaël Varoquaux and Marine Le Morvan (tabicl 2.2.0, BSD-3, see `LICENSE-tabicl`).
 - **Benchmark:** the tasks and preprocessing come from [TabArena](https://github.com/autogluon/tabarena) (Erickson
   et al., 2025). The reference model is [CatBoost](https://catboost.ai) with default parameters.
 
-If you use tabrun, please also cite the work it builds on:
+## Citation
+
+If you use tabrun, please cite it. GitHub's "Cite this repository" button reads the same entry from
+`CITATION.cff`.
+
+```bibtex
+@software{herre2026tabrun,
+  author  = {Herre, Markus},
+  title   = {{tabrun}: A Speedrun for Tabular Foundation Models},
+  year    = {2026},
+  version = {1.0.0},
+  url     = {https://github.com/m-herre/tabrun},
+  license = {Apache-2.0}
+}
+```
+
+Please also cite the work tabrun builds on:
 
 ```bibtex
 @misc{pfefferle2025nanotabpfn,
@@ -324,3 +432,10 @@ If you use tabrun, please also cite the work it builds on:
   url    = {https://kellerjordan.github.io/posts/muon/}
 }
 ```
+
+## License
+
+tabrun's own code is released under the [Apache License 2.0](LICENSE). `train.py` contains code adapted from NVIDIA
+structured-data-models (Apache-2.0), and `prior.py` and the optimizer are adapted from tabicl (BSD-3-Clause, see
+`LICENSE-tabicl`); see [`NOTICE`](NOTICE). The eval tasks are not distributed here: `tools/export_ba.py` builds
+them from TabArena, and each dataset keeps its own license.

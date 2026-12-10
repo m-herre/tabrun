@@ -1,7 +1,7 @@
 """EDITABLE. On-the-fly synthetic prior: TabICLv2's graph_scm (random causal graphs), generated on CPU workers.
 
-Taken unchanged from nanotabiclv2-mainref (``nanotabiclv2/prior.py``), which vendors tabicl 2.2.0 (BSD-3, see
-LICENSE-tabicl) bit-exactly. ``train.py`` uses ``PriorDataset`` with ``STAGES["stage1"]`` and ``STAGE_CONFIG``.
+Adapted from the prior of tabicl 2.2.0 (BSD-3, see LICENSE-tabicl), with a few added knobs ("tabrun knobs" below).
+``train.py`` uses ``PriorDataset`` with ``STAGES["stage1"]`` and ``STAGE_CONFIG``.
 """
 
 from __future__ import annotations

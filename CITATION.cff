@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: >-
+  If you use tabrun, please cite it as below. Please also cite the work it builds on
+  (nanoTabPFN, modded-nanoTabPFN, TabICLv2, TabArena, Muon; see the README).
+title: "tabrun: a speedrun for tabular foundation models"
+type: software
+authors:
+  - given-names: Markus
+    family-names: Herre
+    affiliation: TU Clausthal
+repository-code: "https://github.com/m-herre/tabrun"
+license: Apache-2.0
+version: 1.0.0
+date-released: "2026-12-10"
+abstract: >-
+  tabrun is a speedrun: train a tabular in-context classifier from a random initialisation, only on synthetic
+  tables generated during the run, until it matches default CatBoost on 98 real classification tasks from
+  TabArena (BeyondArena-lite). The repository holds the frozen evaluation harness, the record rules, the
+  training code of the current record and the logs of every record.
+keywords:
+  - tabular foundation models
+  - in-context learning
+  - speedrun
+  - synthetic prior
+  - TabArena
