@@ -70,7 +70,7 @@ class PriorConfig:
     remove_trivial_datasets: bool = False
     trivial_dataset_threshold: float = 0.05
     use_corrected_cat_meta_sampling: bool = False
-    # --- knobs for this run (n001), see proposal.md ---------------------------------------------
+    # --- tabrun knobs -----------------------------------------------------------------------------
     # Feature counts per group: u ** feature_count_power * (max - min) + min. 1.0 is the upstream
     # uniform draw; >1 skews towards few columns (the eval feature counts are strongly skewed:
     # median 24.5, q75 111) and makes each row-embedding step cheaper (its cost is linear in columns).

@@ -10,63 +10,45 @@ row (attention over features + readout tokens) blocks -> ICL transformer over ro
 KV cache, no ECOC (the head covers MAX_CLASSES directly). ``tools/check_port.py`` checks it against upstream.
 Optimizer, schedule and data stream: TabICLv2 stage 1 as in nanotabiclv2-mainref (Muon, warmup-cosine).
 
-Record 5 (see README): ``predict`` applies deterministic column rules first (``preprocess``: target encoding of
+The README ("How the current record trains") describes the whole record-7 recipe; the leaderboard and the record
+commits say what each record changed. In short:
+
+Record 5: ``predict`` applies deterministic column rules first (``preprocess``: target encoding of
 high-cardinality categoricals, robust asinh, missingness indicators, no date columns); training is faster through
 rank-balanced prior shapes, regional + warm-up compilation, a cached RoPE table, memory-efficient attention in the
 cell blocks and asynchronous micro-batch copies.
 
-Record 6 (see README): progressive column resolution. In the first half of the cosine a wide table gets one cell
-token per 2-3 columns (``stride_bounds``, ``--stride-until``), which makes those steps ~1.5x cheaper; the second
-half and every prediction use one token per column. Batch 32 (twice the updates per dataset), the long-context
-prior phase from a quarter of the schedule to its end, half of every step's datasets are replayed views, and a
-run that has not crossed by the end of the 8000-step cosine continues with restart cycles (``lr_factor``).
+Record 6: progressive column resolution. In the first half of the cosine a wide table gets one cell token per 2-3
+columns (``stride_bounds``, ``--stride-until``), which makes those steps ~1.5x cheaper; the second half and every
+prediction use one token per column. Batch 32 (twice the updates per dataset), the long-context prior phase from a
+quarter of the schedule to its end, half of every step's datasets are replayed views, and a run that has not
+crossed by the end of the cosine continues with restart cycles (``lr_factor``).
 
-n003 (see proposal.md): every cell also gets a monotone-invariant view, its centred rank among the train cells of
-its column (``train_quantiles``, ``CellEmbedding.q_freq`` / ``q_lin``), and the cosine is 6000 steps instead of
-8000. The rank view makes the model learn faster early (seed 0: r -3..-5 % at steps 1000-1500), after which its
-curve merges with the parent's; the shorter cosine moves the final anneal, which is what carries a run over r = 1,
-about 1500 steps earlier, and the rank view keeps the mid-phase progress that the faster LR decay costs the parent.
-
-n009 (round 1, the frontier this attempt builds on): every cell token also gets a label-derived local class
-evidence, the smoothed departure of its column's class frequencies in a 16-bin quantile neighbourhood from the
-column marginal (``local_class_evidence``, ``CellEmbedding.evidence_weight``), which is worth ~0.7 % log r at the
-crossing on 1 GPU and moved the official 4-seed mean from 553 s to 446 s.
-
-n006 round 2 (this attempt, see proposal.md): 16 learned unlabelled context rows in the ICL stack
-(``think_tokens``): extra keys every ICL layer may read, never queries, no label, one model and one forward pass.
-They were measured at -1.25 % log r at equal steps over 8 seeds on record 6. Plus n006 round 1's
-``_short_autotune`` (~10 s off the warm-up compile).
-
-n012 round 2 (this attempt, see proposal.md): the compute moves to where it is worth something. Removing two of the
-three column blocks (cell-level attention over the rows) made steps 17 % cheaper and r 6-7 % worse at equal steps;
-a fourth cell layer in exchange for four ICL layers learned faster early and merged by the crossing. So the ICL
-depth is the cheap part to give up: 8 ICL layers instead of 12 (``icl_layers``) learn as fast per step (seeds 0-3 on
-1 GPU: mean -0.17 % log r against the frontier's own runs) and the steps are ~8 % cheaper; with the two systems
-changes, the 1-GPU crossings come 18 % earlier on average. The two exact systems changes, from n001 of round 2:
-the column blocks run on flash attention (``COL_BACKENDS``, ~6 % of a micro-batch) and all column blocks share one
-memory layout
-(``UNIFY_COL_LAYOUT``, two fewer compiled variants, ~7 s off the warm-up compile).
-
-n014 round 2 (the base of this attempt): the last four ICL blocks refine the query rows against the fixed context of
-block four (``icl_context_layers``).
-
-n005 round 3 (this attempt, see proposal.md): the 2-GPU step is bound by the host, not by the GPUs. In the official
-runs of round 2 every model ran at 81-87 ms per step in phase 1 whatever its GPU cost (a cell stack 20 % cheaper on
-1 GPU ran no faster on 2), and the step time did not depend on the size of the step's tables. Two things hold it
-there: the Python thread that launches the GPU work shares cores with the prior workers, and at one fresh group per
-rank and step the prior workers run near their capacity. So:
-  * phase 1 runs a rank's 16 tables in one forward/backward pass instead of two passes of 8 (``--micro-batch-size``;
-    one prior group of 16 tables, one table shape per step). The host time of a pass does not depend on its size.
-    The long-context phase keeps two passes of 8 tables with different shapes;
-  * the trainer's threads are pinned to physical cores of their own (``--pin``, two cores per rank), which the
-    prior workers stay off;
-  * a quarter of the tables come fresh from the CPU prior instead of half (``--fresh-frac``; the 1-GPU plan
-    always was a quarter), the rest are GPU-made views, drawn from the last 16 groups (``--replay-buffer``);
-  * the cell stack is half as wide (``cell_dim`` 64 with 2 heads), which only pays once the host is out of the way;
-  * the gradient clip is off (n015: it never binds).
-With one GPU the same defaults give one pass of 32 tables per step in phase 1 (one shape and the fresh share of two
-ranks) and four passes of 8 in the long phase (the same fresh share, four shapes per step instead of two); this is
-what the 1-GPU self-tests measured.
+Record 7 (found by an automated LLM-agent search, built on record 6):
+  * a monotone-invariant view of every cell, its centred rank among the train cells of its column
+    (``train_quantiles``, ``CellEmbedding.q_freq`` / ``q_lin``). It makes the model learn faster early (seed 0:
+    r -3..-5 % at steps 1000-1500), and with it a 6000-step cosine moves the final anneal, which is what carries a
+    run over r = 1, about 1500 steps earlier;
+  * a label-derived local class evidence per cell: the smoothed departure of its column's class frequencies in a
+    16-bin quantile neighbourhood from the column marginal (``local_class_evidence``,
+    ``CellEmbedding.evidence_weight``), with each context cell's own label left out;
+  * 16 learned unlabelled context rows in the ICL stack (``think_tokens``): extra keys every ICL layer may read,
+    never queries, no label; still one model and one forward pass;
+  * 8 ICL layers instead of 12 (``icl_layers``; they learn as fast per step and the steps are ~8 % cheaper);
+    the last four refine the query rows against the fixed context of layer four (``icl_context_layers``);
+  * flash attention in the column blocks (``COL_BACKENDS``), one memory layout for all column blocks
+    (``UNIFY_COL_LAYOUT``) and a short Inductor autotune (``_short_autotune``), ~17 s off the warm-up compile;
+  * systems for the 2-GPU step, which is bound by the host rather than by the GPUs (the Python thread that
+    launches the GPU work shares cores with the prior workers, which run near their capacity):
+      - phase 1 runs a rank's 16 tables in one forward/backward pass instead of two passes of 8
+        (``--micro-batch-size``; one prior group, one table shape per step); the long-context phase keeps two
+        passes of 8 tables with different shapes;
+      - the trainer's threads are pinned to physical cores of their own (``--pin``, two cores per rank);
+      - a quarter of the tables come fresh from the CPU prior instead of half (``--fresh-frac``), the rest are
+        GPU-made views drawn from the last 16 groups (``--replay-buffer``);
+      - the cell stack is half as wide (``cell_dim`` 64 with 2 heads);
+      - no gradient clip (it never binds).
+With one GPU the same defaults give one pass of 32 tables per step in phase 1 and four passes of 8 in the long phase.
 """
 from __future__ import annotations
 
@@ -113,7 +95,7 @@ _RESERVED_CORES = int(os.environ.get("TABRUN_RESERVED_CORES", "2") or 0)  # phys
 # keys (they attend to the labelled context themselves) but not use them as queries; they carry no label and are
 # part of the single model, so predict stays one forward pass and test rows stay independent.
 _THINK = int(os.environ.get("TABRUN_THINK", "16") or 0)
-# SDPA backends of the column blocks (n001 of round 2): 128 inducing points attend over the train rows of every
+# SDPA backends of the column blocks: 128 inducing points attend over the train rows of every
 # column and every row over the points, i.e. hundreds to thousands of keys or queries, where the memory-efficient
 # kernel's backward is slow; flash first (memory-efficient where flash cannot run). The row blocks (K + C' <~ 60
 # keys per row) stay on the memory-efficient kernel. TABRUN_COL_FLASH=0: memory-efficient only (record 6).
@@ -122,7 +104,7 @@ COL_BACKENDS = ((SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION)
 UNIFY_COL_LAYOUT = os.environ.get("TABRUN_UNIFY", "1") == "1"  # see RowEmbedding.forward
 # Predict-side winsorisation threshold. The old value (4 sigma, statistics from the train rows only) removed real
 # signal on the frozen eval: a paired sweep on four checkpoints of the parent run measured r -1.0..-1.6 % when the
-# winsorisation is replaced by plain train-row standardisation (threshold -> inf). See proposal.md.
+# winsorisation is replaced by plain train-row standardisation (threshold -> inf).
 _CLAMP = float(os.environ.get("TABRUN_CLAMP", "1e6") or 1e6)
 # Prediction-time column preprocessing (record 5), applied by ``predict`` before ``normalize``. Deterministic rules
 # for every task, from the train rows (and train labels) and ``col_types`` only:
@@ -132,17 +114,17 @@ TE_FOLDS = 5  # train rows get out-of-fold encodings (row index mod TE_FOLDS); t
 MISS_IND_MAX = 10  # missingness indicator columns: at most this many ...
 MISS_IND_MIN = 0.01  # ... of the columns whose train missing rate is within [MISS_IND_MIN, 1 - MISS_IND_MIN]
 ASINH_CATEGORICAL = False  # also apply the robust asinh to (not target-encoded) categorical code columns
-# n012: icl_layers 8 (was 12). Seeds 0-3 (1 GPU): r at equal steps unchanged within noise (see proposal.md).
-# n005 round 3: cell_dim 64 with 2 heads (was 128 with 4; the head stays 32 wide). See the module docstring.
+# icl_layers 8 (was 12). Seeds 0-3 (1 GPU): r at equal steps unchanged within noise.
+# cell_dim 64 with 2 heads (was 128 with 4; the head stays 32 wide). See the module docstring.
 CONFIG = dict(num_classes=MAX_CLASSES, cell_dim=64, embed_layers=3, embed_heads=2, inducing_points=128,
               group_size=3, frequencies=32, raw_features=True, readout_tokens=4, icl_dim=512, icl_layers=8, icl_heads=8,
               stride_bounds=(16, 48),  # training-only token stride of wide tables, see RowEmbedding.forward
               quantile_features=os.environ.get("TABRUN_QUANT", "1") == "1",  # train-rank view, see CellEmbedding
               class_evidence_bins=16, icl_context_layers=4,
               think_tokens=_THINK,  # learned unlabelled ICL context rows, see ICL.forward
-              # labels in the column context only (n003: early gain, merged with the default by step 1250; off)
+              # labels in the column context only (early gain, merged with the default by step 1250; off)
               context_labels=os.environ.get("TABRUN_CTXLAB", "0") == "1",
-              # n012: column blocks (induced attention over the rows) only in the first ``col_layers`` cell layers
+              # column blocks (induced attention over the rows) only in the first ``col_layers`` cell layers
               # (None = every layer). Measured: 1 of 3 is 17 % cheaper per step but 6-7 % worse in log r (off).
               col_layers=int(os.environ.get("TABRUN_COL_LAYERS", "0")) or None)
 TINY = dict(cell_dim=16, embed_layers=1, inducing_points=8, frequencies=4, icl_dim=64, icl_layers=1, icl_heads=2)
@@ -371,7 +353,7 @@ class RowEmbedding(nn.Module):
                  context_labels=False, class_evidence_bins=0, col_layers=None, **_):
         super().__init__()
         # ``col_layers``: the first ``col_layers`` of the ``embed_layers`` interleaved layers have a column block
-        # (induced attention over the rows); the others are row blocks only. None (configs before n012) = all.
+        # (induced attention over the rows); the others are row blocks only. None (configs of records 0-6) = all.
         col_layers = embed_layers if col_layers is None else min(col_layers, embed_layers)
         self.stride_bounds = tuple(stride_bounds or ())
         self.cell = CellEmbedding(cell_dim, group_size, frequencies, raw_features=raw_features,
@@ -420,7 +402,7 @@ class RowEmbedding(nn.Module):
         readout = self.readout.expand(B, R, K, -1)
         table = rope_table(K + x.size(2), self.readout.size(1) // self.row_blocks[0].heads, x.device)
         if UNIFY_COL_LAYOUT and len(self.col_blocks) > 1:
-            # n001 of round 2: give the first column block the memory layout of the later ones (the cell part of a
+            # give the first column block the memory layout of the later ones (the cell part of a
             # [B, R, K + C, D] row tensor). The compiled Block guards on input strides, so the first layer's column
             # blocks were two extra compiled variants (forward and backward) in the timed warm-up; values unchanged.
             x = torch.cat([readout.detach(), x], 2)[:, :, K:]
@@ -580,8 +562,8 @@ def normalize(x: Tensor, n_train: int, threshold: float = 4.0, clip: float = 100
     plain standardisation. ``impute`` fills missing cells with the train column mean before the model. The synthetic prior never emits
     NaN, so the model's learned missingness projection (``nan_lin``) is untrained and adds a random term to every
     missing cell; the harness data does contain missing cells (49/98 tasks). This is exactly the imputation
-    ``CellEmbedding`` performs internally, so the forward pass is unchanged in every other respect (n002 measured
-    ~2 % on the most-missing eval tasks for imputing instead of feeding raw NaNs)."""
+    ``CellEmbedding`` performs internally, so the forward pass is unchanged in every other respect (imputing instead of
+    feeding raw NaNs measured ~2 % on the most-missing eval tasks)."""
     def stats(t):
         mean = t.nanmean(0)
         std = (t - mean).pow(2).nansum(0).div((~t.isnan()).sum(0).sub(1).clamp(min=1)).sqrt().clamp(min=1e-6)
@@ -919,7 +901,7 @@ def _short_autotune(memory_warmup_iters: int = 10, benchmark_iters: int = 20, ma
     the steps are 36 % slower), but the stock benchmark is long: per configuration it zeroes an L2-cache-sized
     buffer 100 times as a warm-up and then measures for up to 25 ms. For the ~141 autotuned kernels of this model
     that is 12.6 s of the 54 s warm-up compile, with the GPU otherwise idle. A 10-iteration warm-up and a 5 ms
-    measurement pick configurations that run the training step at the same speed (n006, round 1: 41.1 / 54.7 /
+    measurement pick configurations that run the training step at the same speed (measured: 41.1 / 54.7 /
     117.3 ms against 41.0 / 54.5 / 116.7 ms per micro-batch for three table shapes) in 2-3 s, i.e. ~10 s off the
     clock of every seed. If this torch build has a different benchmarking interface, the stock autotuning stays."""
     try:
@@ -975,13 +957,13 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--out", required=True)
     p.add_argument("--steps", type=int, default=6_000,
-                   help="length of the cosine schedule (n003: 6000; the train-rank view front-loads the learning, "
+                   help="length of the cosine schedule (6000: the train-rank view front-loads the learning, "
                         "and the final anneal below ~0.2 of the peak LR is what carries a run over r = 1)")
     p.add_argument("--batch-size", type=int, default=32, help="global, split across ranks")
     p.add_argument("--micro-batch-size", type=int, default=None,
                    help="tables per forward/backward pass in phase 1 (1024-row tables); a prior group (tables "
                         "sharing rows, train rows and features) is one micro-batch. Default: the rank's whole "
-                        "batch in one pass (n005 round 3: the host time of a pass does not depend on its size, "
+                        "batch in one pass (the host time of a pass does not depend on its size, "
                         "and the host is what bounds the step)")
     p.add_argument("--micro-batch-size-long", type=int, default=8,
                    help="tables per pass (and per prior group) in the long-context phase")
@@ -990,21 +972,21 @@ def main() -> None:
                    help="fresh prior groups per rank and step (may be fractional); the rest of the step's "
                         "tables are GPU-made views of recent fresh ones. Default: from --fresh-frac")
     p.add_argument("--fresh-frac", type=float, default=0.25,
-                   help="n005 round 3: share of a rank's tables that come fresh from the CPU prior when --fresh "
+                   help="share of a rank's tables that come fresh from the CPU prior when --fresh "
                         "is not given. 0.25 on 2 GPUs: one fresh group of 16 tables every fourth step per rank "
                         "in phase 1, one fresh group of 8 every second step in the long phase. At half of the "
-                        "tables fresh (rounds 1-2) the prior workers ran near their capacity and competed with "
+                        "tables fresh (record 6) the prior workers ran near their capacity and competed with "
                         "the trainer for the CPU (see the module docstring)")
     p.add_argument("--fresh-long", type=float, default=None,
                    help="--fresh for the long-context prior phase (default: the same)")
     p.add_argument("--replay-buffer", type=int, default=16,
-                   help="fresh micro-batches kept for replay (n010 round 2: views of a group spaced out over "
+                   help="fresh micro-batches kept for replay (views of a group spaced out over "
                         "more updates train better; with a quarter of the tables fresh every group is viewed "
                         "three more times)")
     p.add_argument("--prefetch", type=int, default=6,
-                   help="steps prefetched per prior worker. n005 round 3: a worker makes a fresh group of 16 tables "
+                   help="steps prefetched per prior worker. A worker makes a fresh group of 16 tables "
                         "(~7 s of work) about every 180 steps; 6 steps per worker put it 270 steps ahead of the "
-                        "trainer (with 2 it was late: 8-10 ms of data wait per step on the emulated rank)")
+                        "trainer (with 2 it was late: 8-10 ms of data wait per step)")
     p.add_argument("--train-query-cap", type=int, default=0,
                    help="uniformly subsample training queries per task; all context rows are retained; 0 disables")
     p.add_argument("--lr", type=float, default=1.2e-3)
@@ -1017,7 +999,7 @@ def main() -> None:
     p.add_argument("--restart-lr", type=float, default=0.4, help="start of a further cycle as a fraction of --lr")
     p.add_argument("--restart-cycles", type=int, default=2, help="number of further cycles before the run gives up")
     p.add_argument("--clip", type=float, default=0.0,
-                   help="global gradient-norm clip; 0 = off (n015 round 2: the norm stays below 4, a clip at 10 "
+                   help="global gradient-norm clip; 0 = off (the norm stays below 4, a clip at 10 "
                         "never binds and its norm reduction costs ~2 ms of every step)")
     p.add_argument("--workers", type=int, default=45,
                    help="prior worker processes per rank (does not change the data). Odd, so that the worker of "
@@ -1125,7 +1107,7 @@ def main() -> None:
     # replayed micro-batch per rank and step; a replayed view trains as well as a fresh dataset (measured) and
     # halves the CPU load, which the cheaper stride steps would otherwise saturate.
     per_rank = args.batch_size // world
-    # n005 round 3: phase 1 runs the rank's tables in one pass (one prior group, one table shape); the long-context
+    # phase 1 runs the rank's tables in one pass (one prior group, one table shape); the long-context
     # phase keeps passes of 8 tables, i.e. two shapes per rank and step on 2 GPUs.
     micro = (min(args.micro_batch_size or per_rank, per_rank), min(args.micro_batch_size_long, per_rank))
     if args.fresh is None:  # groups per rank and step that carry ``--fresh-frac`` of the rank's tables
