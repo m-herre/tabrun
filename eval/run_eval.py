@@ -25,7 +25,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from metrics import score, task_error  # noqa: E402
 
-DEFAULT_DATA = os.environ.get("TABRUN_DATA", "/path/to/tabrun-data")
+DEFAULT_DATA = os.environ.get("TABRUN_DATA", str(HERE.parent / "data"))  # see README, "Eval data"
 
 
 def content_hash(arrays: dict) -> str:  # identical to tools/export_ba.py

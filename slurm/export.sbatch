@@ -5,7 +5,9 @@
 #SBATCH --mem=300G
 #SBATCH -t 12:00:00
 #SBATCH -o slurm_logs/%x-%j.out
-# One-time: freeze the eval data. Usage: sbatch slurm/export.sbatch  (TABRUN_DATA defaults below)
-export TABARENA_CACHE=~/.cache/tabarena-latest
-TABRUN_DATA=${TABRUN_DATA:-/path/to/tabrun-data}
-<tabarena-venv>/bin/python tools/export_ba.py --out "$TABRUN_DATA"
+# One-time: build the frozen eval data (see README, "Eval data"). Needs a Python environment with TabArena
+# (autogluon/tabarena @ 590b351e); the first run downloads the BeyondArena tasks into $TABARENA_CACHE.
+#   TABARENA_PYTHON=/path/to/tabarena/.venv/bin/python sbatch slurm/export.sbatch
+export TABARENA_CACHE=${TABARENA_CACHE:-$HOME/.cache/tabarena-latest}
+TABRUN_DATA=${TABRUN_DATA:-data}
+"${TABARENA_PYTHON:-python}" tools/export_ba.py --out "$TABRUN_DATA"

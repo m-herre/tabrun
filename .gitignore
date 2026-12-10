@@ -1,5 +1,7 @@
 .venv/
 __pycache__/
 runs/
-slurm_logs/
+slurm_logs/*
+!slurm_logs/.gitkeep
 *.ckpt
+data/
