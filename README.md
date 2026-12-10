@@ -362,8 +362,8 @@ tabrun builds on the work of others:
   2026). tabrun's format comes from these two projects.
 - **[modded-nanogpt](https://github.com/KellerJordan/modded-nanogpt)** by Keller Jordan and contributors
   introduced the speedrun format and the [Muon](https://kellerjordan.github.io/posts/muon/) optimizer.
-- **Model architecture:** NVIDIA Kumo Tabular "small" (`NVIDIA/structured-data-models` @ f20f287, Apache-2.0). See
-  `NOTICE`.
+- **Model architecture:** [NVIDIA Kumo Tabular](https://arxiv.org/abs/2611.23001) (Qu, Hudovernik, Jurkovič et al.,
+  2026), the "small" model (`NVIDIA/structured-data-models` @ f20f287, Apache-2.0). See `NOTICE`.
 - **Prior, Muon setup and schedule:** [TabICLv2](https://github.com/soda-inria/tabicl) by Jingang Qu, David
   Holzmüller, Gaël Varoquaux and Marine Le Morvan (tabicl 2.2.0, BSD-3, see `LICENSE-tabicl`).
 - **Benchmark:** the tasks and preprocessing come from [TabArena](https://github.com/autogluon/tabarena) (Erickson
@@ -425,11 +425,15 @@ Please also cite the work tabrun builds on:
   url           = {https://arxiv.org/abs/2506.16791}
 }
 
-@misc{jordan2024muon,
-  title  = {Muon: An optimizer for hidden layers in neural networks},
-  author = {Keller Jordan and others},
-  year   = {2024},
-  url    = {https://kellerjordan.github.io/posts/muon/}
+@misc{qu2026kumotabular,
+  title         = {{NVIDIA Kumo Tabular}: Pushing the Accuracy-Efficiency Frontier for Tabular Prediction},
+  author        = {Jingang Qu and Valter Hudovernik and Martin Jurkovi{\v{c}} and Cedric Lorenz and David Holzm{\"u}ller and Federico Lopez and Dmitry Gordeev and Akihiro Nitta and Ramona Bendias and Ardrian Wong and Vedaant Jain and Vignesh Kothapalli and Gilberto Titericz Junior and Jure Leskovec and Matthias Fey},
+  year          = {2026},
+  eprint        = {2611.23001},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG},
+  url           = {https://arxiv.org/abs/2611.23001}
+}
 }
 ```
 

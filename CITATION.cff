@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: >-
   If you use tabrun, please cite it as below. Please also cite the work it builds on
-  (nanoTabPFN, modded-nanoTabPFN, TabICLv2, TabArena, Muon; see the README).
+  (nanoTabPFN, modded-nanoTabPFN, NVIDIA Kumo Tabular, TabICLv2, TabArena; see the README).
 title: "tabrun: a speedrun for tabular foundation models"
 type: software
 authors:
