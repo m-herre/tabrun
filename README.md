@@ -6,8 +6,8 @@
 </p>
 
 <p align="center">
-  <img alt="record: 4.9 min" src="https://img.shields.io/badge/record-4.9%20min-eb6834">
-  <img alt="from 3.06 h, 17x faster" src="https://img.shields.io/badge/record%200-3.06%20h-2a78d6">
+  <img alt="Record of 2.3 minutes" src="https://img.shields.io/badge/record-2.3%20min-eb6834">
+  <img alt="from 3.06 h, 79× faster" src="https://img.shields.io/badge/record%200-3.06%20h-2a78d6">
   <img alt="target: CatBoost-default" src="https://img.shields.io/badge/target-CatBoost--default-52514e">
   <img alt="hardware: 2x RTX PRO 6000" src="https://img.shields.io/badge/hardware-2%C3%97%20RTX%20PRO%206000-52514e">
   <a href="LICENSE"><img alt="license: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-52514e"></a>
@@ -15,8 +15,9 @@
 
 **How fast can you train a tabular foundation model from nothing?** tabrun trains a tabular in-context classifier
 from a random init, only on synthetic tables generated during the run, until it matches default CatBoost on 98
-real classification tasks from TabArena. The clock counts everything from imports to the last snapshot. The
-current record is **4.9 minutes** (mean over 8 seeds) on 2× RTX PRO 6000. The first record took 3.06 hours.
+real classification tasks from TabArena. The clock runs from just before `torchrun` to the first passing snapshot.
+The current record is **139.39 seconds** (2.3 minutes averaged over 8 seeds) on 2× RTX PRO 6000.
+The first record took 3.06 hours.
 
 The format follows [modded-nanogpt](https://github.com/KellerJordan/modded-nanogpt) and the
 [nanoTabPFN speedrun](https://github.com/borawhocodess/modded-nanotabpfn), which grew out of
@@ -34,7 +35,7 @@ statistical record rule (8 seeds, one-sided Welch test). See [Credits](#credits-
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/records-dark.svg">
-    <img alt="Mean crossing time per record: 3.06 h, 1.87 h, 1.42 h, 56 min, 39 min, 20 min, 11 min, 5 min" src="assets/records-light.svg" width="860">
+    <img alt="Mean time fell from 3.06 h for record 0 to 4.9 min for record 7 and 2.3 min for record 8" src="assets/records-light.svg" width="860">
   </picture>
 </p>
 
@@ -53,12 +54,12 @@ statistical record rule (8 seeds, one-sided Welch test). See [Credits](#credits-
 
 ## What the records show
 
-### 1. Each record moves the whole learning curve to the left
+### 1. Time to reach the CatBoost target
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/curves-dark.svg">
-    <img alt="r against wall-clock time for each record, log axes; each record reaches r = 1 earlier" src="assets/curves-light.svg" width="860">
+    <img alt="Error ratio r over time for records 0 through 8, with both axes on a log scale" src="assets/curves-light.svg" width="860">
   </picture>
 </p>
 
@@ -66,28 +67,22 @@ Both axes are logarithmic. Each curve starts at the run's first snapshot (step 2
 and the first training steps. The curves fall steeply at first and then approach r = 1 slowly: most of a run is
 spent on the last few percent of r, so small gains in quality per step save a lot of time.
 
-### 2. Equal to CatBoost on average, but not task by task
+### 2. How results vary across datasets
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/slices-dark.svg">
-    <img alt="r per slice for record 6 at the crossing: multiclass 0.884, tiny 0.935, temporal 0.975, grouped 0.983, iid 1.003, binary 1.040, large 1.060" src="assets/slices-light.svg" width="860">
+    <img alt="Record 8 mean r at crossing on multiclass (0.896), binary (1.032), tiny (0.923) and large (1.058) tasks" src="assets/slices-light.svg" width="860">
   </picture>
 </p>
 
-r = 1 is an average over very different tasks. At its crossing snapshot (error per task averaged over the 8 seeds),
-record 6 has a lower error than CatBoost on 45 of the 98 tasks:
+Record 8 had lower error than CatBoost on **46 of 98 tasks** after averaging each task's error
+across the eight seeds at their first passing checkpoints. The speedrun combines all 98 tasks using
+the geometric mean of smoothed error ratios. A model can reach the target while losing on individual datasets.
 
-- **It is better on small and multiclass tasks.** These are the tasks where in-context learning on a prior has an
-  advantage over boosting. Its best ratios are on `ghanas_indigenous_intel` (temporal split, multiclass, 0.43×
-  CatBoost's error), `lung_cancer` (131 train rows, 500 features, 0.50×) and `audiology_diagnosis` (132 rows,
-  61 categorical columns, 0.53×).
-- **It is worse on binary tasks that are almost solved.** On `homeq_default_prediction`,
-  `early_stage_diabetes_risk_prediction`, `thyroid_discordant` and `polish_companies_bankruptcy`, CatBoost has a
-  1 − AUC between 0.007 and 0.036, and the model's error is 1.4 to 1.7 times higher. It is also worse on the
-  widest and largest table, `santander_customer_transaction_prediction` (10k rows, 500 features).
-- **Seeds vary.** Record 6's 8 seeds cross between 7.5 and 13.3 minutes. With 3 seeds, the Welch test only detected
-  speed-ups of about 30% or more, which is why records now need 8 seeds.
+- On the 25 multiclass tasks, the mean of the eight slice scores was **0.896**. On the 73 binary tasks it was **1.032**.
+- The mean was 0.923 on tiny tables and 1.058 on large tables, grouped by the original training row count.
+- Across seeds, the first passing time ranged from 120.16 to 164.13 seconds.
 
 The figures are generated from the record folders by `tools/readme_figures.py` (`tools/readme_logo.py` writes the
 logo).
@@ -108,6 +103,7 @@ one-sided Welch t-test (p < 0.05).
 | 5 (8 seeds) | **0.33 h** (1,189 s) | 0.28 h / 3,250; 0.30 h / 3,500; 0.28 h / 3,250; 0.37 h / 4,250; 0.34 h / 4,000; 0.43 h / 5,000; 0.34 h / 4,000; 0.30 h / 3,500 | Record-5 code re-measured under the 8-seed rule with `--steps 6000` (at 5,000 steps seed 5 would most likely not have crossed); the Welch reference for record 6 | 2026-11-11 | `records/20261111_r5x8` |
 | 6 | **0.18 h** (653 s) | 0.18 h / 5,000; 0.13 h / 3,750; 0.18 h / 5,000; 0.22 h / 6,000; 0.17 h / 4,750; 0.17 h / 4,750; 0.20 h / 5,500; 0.22 h / 6,000 | Progressive column resolution: for the first 4,000 steps tables wider than 16/48 columns get one cell token per 2/3 columns (training only; prediction and later steps use every column), batch 32 with an 8k cosine, long-context prior phase from step 2,000 to the end, one fresh and one replayed micro-batch per rank and step, restart cosine cycles for runs that have not crossed after 8k steps (none needed); prior unchanged; 45% less time than record 5 (8 seeds), Welch p = 1.2e-5 | 2026-11-11 | `records/20261111_r6` |
 | 7 | **0.08 h** (297 s) | 0.07 h / 3,500; 0.06 h / 3,000; 0.09 h / 4,500; 0.14 h / 6,750; 0.07 h / 4,000; 0.07 h / 3,500; 0.09 h / 4,750; 0.08 h / 4,250 | Found by an automated LLM-agent search: train-rank view of every cell and leave-one-out local class evidence per column bin as inputs, 16 learned unlabelled context rows in the ICL stack, 6k cosine, 8 ICL layers of which the last 4 refine the queries against a fixed context, flash attention in the column blocks, short Inductor autotune; for the host-bound 2-GPU step: one forward/backward pass of 16 tables per rank in phase 1, pinned trainer threads, a quarter fresh tables (replay of the last 16 groups), half-width cell stack, no gradient clip; prior unchanged; 55% less time than record 6, Welch p = 5.2e-6. Seeds 0-3 were evaluated after training (the first watcher could not find the eval data, the second no free GPU); the crossing clocks come from the snapshots as always | 2026-11-23 | `records/20261123_r7` |
+| 8 | **0.04 h** (139.39 s) | 120.16 s / 2,000 · 131.51 s / 2,500 · 136.51 s / 2,500 · 144.79 s / 2,750 · 161.19 s / 3,000 · 164.13 s / 3,000 · 135.51 s / 2,500 · 121.34 s / 2,250 | **Shift-pair** starts with 768 rows and uses a single pass of 16 tables per GPU with at most 384 training queries per table. It overlaps compilation and adds pair and shifted triple histograms at prediction. Mean time fell 53.0% from record 7 (one-sided Welch p = 0.001174). | 2026-12-23 | [records/20261223_r8](records/20261223_r8) |
 
 ## Target
 
@@ -151,7 +147,8 @@ one-sided Welch t-test (p < 0.05).
    set under an earlier k >= 3 rule. The 8-seed rule (2026-11-11, `MIN_SEEDS` in `eval/metrics.py`) is a
    protocol decision: with 3 seeds and a seed-to-seed spread of 10-20% of the mean, the test only detected
    speed-ups of about 30% or more. The first 8-seed reference is the 8-seed re-measurement of the record-5 code
-   (`records/20261111_r5x8`, row "5 (8 seeds)"); record 6 is checked with `--prev records/20261111_r5x8`, record 7 with `--prev records/20261111_r6`.
+   (`records/20261111_r5x8`, row "5 (8 seeds)"). Check record 6 with `--prev records/20261111_r5x8`,
+   record 7 with `--prev records/20261111_r6` and record 8 with `--prev records/20261123_r7`.
 9. Not enforced by code (review): training reads no files besides the repo code, and `--seed` drives all
    randomness. A full sandbox (no data, no network) is planned.
 
@@ -197,11 +194,13 @@ Set the partition and GPU type in `slurm/*.sbatch` for your cluster (they are ha
 ```bash
 slurm/record.sh NAME "0 1 2 3 4 5 6 7"            # one training job (2 GPUs) per seed + one watcher job (1 GPU)
 uv run python tools/curve.py runs/NAME/seed0      # r against step and clock, live
-uv run python eval/metrics.py runs/NAME --prev records/20261123_r7   # record check against record 7
+uv run python eval/metrics.py runs/NAME --prev records/20261123_r7   # verify the record 8 improvement
 sbatch slurm/eval.sbatch CKPT                     # eval any checkpoint
 ```
 
-The record settings are the defaults in `train.py`, so the first command reproduces record 7 under a new run name.
+The default settings in `train.py` reproduce the record 8 recipe. To check the saved result without retraining,
+run `uv run python eval/metrics.py records/20261223_r8 --prev records/20261123_r7`.
+Use `--prev records/20261223_r8` for new attempts against record 8.
 
 ### Without Slurm
 
@@ -222,14 +221,12 @@ snapshot (a few hundred MB each, with the optimizer state) until the watcher cle
 
 ### Notes
 
-- `--steps` sets the length of the cosine schedule; the run usually stops earlier, at its crossing.
-- Snapshots hold the full state (weights, Muon momentum, step, args, world size). The watcher keeps only the
-  bracket: the last snapshot above the target and the crossing one. A record folder is a copy of `runs/NAME`
-  without the snapshots: `launched.txt`, `seed*/crossing.json`, `seed*/meta.json`, `seed*/code/`, logs.
-- The prior stream is seeded per step from `(seed, rank, step)`, so it is the same for any `--workers` and
-  `--resume SNAPSHOT --out NEW_DIR` continues a run exactly. To find the exact crossing step (research, not
-  timed): resume from the `below` snapshot with `--snap-every 25` and run `eval/watch.py NEW_DIR --grid 25`.
-  The time at that step is in the original run's `log.jsonl`.
+- `--steps` sets the length of the cosine schedule. With a live watcher, training can stop early.
+- Snapshots hold the model, EMA weights, Muon state, step, arguments and world size. For each crossing the watcher
+  keeps the first passing snapshot and its predecessor. The record archive omits the snapshot files.
+- The prior uses a separate seed for each `(seed, rank, step)`, independent of the worker count. A research run
+  can resume with `--resume SNAPSHOT --out NEW_DIR`. The replay buffer starts empty on resume, so the subsequent
+  updates can differ from an uninterrupted run. All record 8 seeds trained from scratch without resuming.
 - `eval/run_eval.py` writes `eval-<ckpt>.json` with r, the win rate against CatBoost, r per slice and the error
   of every task. `run.sh` writes `train.log` and `train_time.json` (wall time of the whole run).
 - `run.sh` disables NCCL peer-to-peer transfers (`NCCL_P2P_DISABLE=1`), because 2-rank P2P returned wrong data on
@@ -238,34 +235,32 @@ snapshot (a few hundred MB each, with the optimizer state) until the watcher cle
 
 ## How the current record trains
 
-This is the pipeline of record 7 (`train.py` and `prior.py` at the repository root). Each record's commit and
-leaderboard row describe what it changed; this section describes the whole result.
+Record 8 keeps the 17.9M parameters and eight distinct in-context transformer blocks of record 7.
+It reduces the work per training step and uses the labelled context to identify useful feature pairs at prediction time.
 
-**Run and clock.** `run.sh` starts the clock and launches two ranks with `torchrun`, one per GPU. Each rank starts 45
-prior worker processes. Its training thread and autograd thread each get two CPU cores of their own (`--pin`), so the
-workers cannot slow down the step. While the workers start, a forward/backward pass on a synthetic micro-batch
-compiles the model. Each attention block and the cell embedding are compiled on their own with dynamic shapes, and
-the Inductor autotune is kept short.
+**Run and clock.** `run.sh` starts the timer before `torchrun`. Each of the two ranks starts 45 prior workers
+and pins its training and autograd threads. Compilation starts from an empty cache per rank. While the rank
+compiles the cell and row blocks, a helper compiles the column and in-context blocks on the same GPU
+using synthetic tensors. The helper exits before the first update. The row blocks use a common compiled
+graph and keep separate parameters. The timer includes all this work.
 
 **Training data (`prior.py`, unchanged since record 6).** The tables are synthetic: TabICLv2's graph_scm prior
 (random causal graphs with random functions, Kumaraswamy warping and random categorical and label converters),
-generated on the CPU during the run. The tables of step s are seeded from `(seed, rank, s)`, so the stream does not
-depend on the number of workers and a resume continues it exactly. The table shapes of a step depend only on
-`(seed, s)`, so both ranks get the same amount of work.
-- Steps 0-1,999: tables of up to 1,024 rows and 1-100 features, with 30-90% of the rows as the labelled context.
-- From step 2,000 on (long-context phase): log-uniform 512-4,096 rows, at most 105k cells per table.
-- Only a quarter of each step's tables are freshly generated. The others are views of the last 16 groups, made on
-  the GPU: new column order, new class codes and a new context/query split of the rows. This halves the load on
-  the prior workers, which would otherwise compete with the training threads for the CPU.
+generated on the CPU during the run. At step s, both ranks use the same table shapes from `(seed, s)`.
+They generate distinct values using `(seed, rank, s)`.
+- The first 1,500 steps use 768-row tables with 1–100 features. The labelled context takes 30–90% of the rows.
+- After that, new tables draw 512–4,096 rows on a log-uniform scale, with a 105k-cell feature budget.
+- Each rank generates a fresh group of 16 tables every fourth step. In between, it replays views of the
+  last 16 groups with new column orders, class codes and context splits.
+- Each training pass keeps all context rows and samples up to 384 query rows uniformly. Prediction uses all queries.
 
 **Model (17.9M parameters, from the Kumo Tabular "small" architecture).**
 1. *Cell embedding.* Each cell gets a Fourier embedding of its standardised value and the raw value (clipped and
    signed-log1p). It also gets two views computed from the labelled context of its column:
    - its centred rank among the context cells, which is invariant to monotone transformations, the way a tree's
      split thresholds are;
-   - the local class evidence of its 16-bin rank neighbourhood: how much the class frequencies there differ from
-     the column's marginal, shrunk towards zero. A context cell's own label is left out of its count, so it sees
-     exactly what a query cell of the same value sees.
+   - during training, a 16-bin histogram of class counts around that rank. The model uses the difference
+     between local and overall class frequencies, shrunk towards zero. Both counts exclude a context cell's own label.
 2. *Cell layers (3, width 64).* Column blocks are induced attention over the rows: 128 inducing points summarise
    the context rows of a column, and every cell of the column reads them. Row blocks attend across the features
    of a row and write 4 readout tokens. For the first 4,000 steps a wide table gets one cell token per 2-3 columns
@@ -275,12 +270,11 @@ depend on the number of workers and a resume continues it exactly. The table sha
    4 refine only the queries against the fixed context from layer 4. Query rows never attend to each other.
 
 **Optimisation.**
-- Global batch 32: one pass of 16 tables per rank in the first phase, two passes of 8 in the long-context phase.
+- Global batch 32, with one pass of 16 tables per rank in both phases.
 - Muon with matched AdamW RMS and weight decay 0.01. FP32 weights and momentum, BF16 Newton-Schulz products, the
   whole update as one CUDA graph. No gradient clipping.
-- LR 1.2e-3, 1% warm-up, a 6,000-step cosine. A run that has not crossed by then continues with up to two restart
-  cycles of 3,000 steps from 0.4× the LR.
-- EMA of the weights (decay 0.995); snapshots hold both, evaluation and prediction use the EMA weights.
+- LR 1.2e-3, 1% warm-up and a 6,000-step cosine schedule with no restart by default.
+- Snapshots hold both raw weights and their exponential moving average (decay 0.995). Evaluation uses the latter.
 - DDP with BF16-compressed 8 MB buckets, no per-step host synchronisation.
 
 **Prediction (`Model.predict`).** One forward pass of the EMA model per task. Before it, deterministic column rules
@@ -291,11 +285,38 @@ that use only the train rows, the train labels and `col_types`:
 - date columns are dropped;
 - per-column standardisation from the train rows, then mean imputation of missing cells.
 
-**Where the time goes.** In the record-7 runs the first step comes at about 45 s (imports, worker start-up and
-compilation). A step then takes about 45 ms until step 2,000, about 65 ms in the long-context phase while wide tables
-are still strided, and about 85 ms after step 4,000. Seven of the 8 record seeds cross r = 1 between steps 3,000
-and 4,750. One seed plateaued just above r = 1 and crossed only at step 6,750. Such stalls cost the most time and are the
-main risk of the current recipe.
+At prediction time the model computes class evidence in 128 rank bins per feature. It adds two
+interaction features before the same learned projection.
+
+1. For the three columns of a cell token, compute local class evidence on an 8 × 8 × 8 rank grid.
+   Average it with the evidence on a second grid shifted by half a bin along every axis.
+2. Select a partner for each column by scoring how the two columns' rank bins interact with class labels.
+   Even context rows use partners chosen on odd rows and vice versa. All queries share the choice
+   made on even rows. Stronger associations get more weight.
+
+Only the labelled context supplies the bin counts and partner choices. When computing evidence for
+a context row, each histogram subtracts that row's own label from its counts. The earlier categorical
+target encoding can still carry information about that label through the encodings of other context rows.
+Test rows never supply labels or affect one another.
+
+Each interaction term has a coefficient of 0.7. The combined evidence is scaled by 1.4 and the attention
+scale for the row blocks by 0.9. These constants apply to every task. Run
+`uv run python -m tools.check_shift_pair` for the CPU checks.
+
+**Where the time goes.** All seeds in both records reached step 2,000. At that step, record 8 took
+25.1 seconds less on average and was closer to the target of r ≤ 1.
+
+| Mean over eight seeds | Record 7 | Record 8 |
+|---|---:|---:|
+| Time through the first step | 44.4 s | 30.8 s |
+| Time through step 2,000 | 136.0 s | 110.9 s |
+| Score r at step 2,000 | 1.050 | 1.018 |
+| First passing step | 4,281.25 | 2,562.50 |
+| Time to first passing snapshot | 296.51 s | 139.39 s |
+
+These comparisons combine several changes and include differences in machine load. For record 8, the
+watcher evaluated snapshots after training. Each seed completed all 6,000 steps in 360.48–372.40 seconds.
+The benchmark uses the clock at the first passing snapshot, as it does with a live watcher.
 
 ## Repository layout
 
@@ -311,6 +332,7 @@ main risk of the current recipe.
 | `tools/export_ba.py` | frozen | one-time export of the eval data from TabArena |
 | `tools/catboost_ref.py` | frozen | one-time CatBoost reference |
 | `tools/check_port.py` | check | `train.Model` equals upstream Kumo Tabular on the released weights |
+| `tools/check_shift_pair.py` | check | batch sizes, query cap, histograms, label exclusion and independent test queries |
 | `tools/baselines.py` | check | sanity models for the harness (class prior, released Kumo weights) |
 | `tools/curve.py` | tool | r against step and clock for a run |
 | `tools/readme_figures.py`, `tools/readme_logo.py` | tool | the README figures and logo in `assets/` |
@@ -321,12 +343,13 @@ main risk of the current recipe.
 The eval data is not in git (see [Eval data](#eval-data)).
 
 **Provenance.** Every seed folder in `records/` holds the exact `train.py` and `prior.py` that ran, and `meta.json`
-holds their hash (`code_sha256`) and the hash of `pyproject.toml` + `uv.lock` (`env_sha256`). The root `train.py`
-and `prior.py` are the record-7 code with comments and docstrings rewritten for this public release. The program
-is the same (equal syntax trees without docstrings and help texts), but a new run's `code_sha256` will not match
-`records/20261123_r7`. The `commit` field in the record files refers to the development history before the public
-release, which was rewritten for this repository. Host names in the record files were replaced by `node-1` and
-`node-2`, and local paths in the logs by relative ones.
+holds their hash (`code_sha256`) and the hash of `pyproject.toml` + `uv.lock` (`env_sha256`).
+The root `train.py` and `prior.py` match the code saved for every seed of
+[record 8](records/20261223_r8). The launch used the standard eight-seed command. After training, a separate watcher
+evaluated the saved checkpoints. The archive retains the launch ledger, both timing sources, per-step logs,
+training events, per-task scores and source hashes. Machine names are anonymised. Training logs omit system
+diagnostics and machine-specific details. Evaluation files refer to the code and snapshots relative to
+the record folder. Earlier records refer to commits from the original development history.
 
 ## Caveats
 
@@ -349,7 +372,7 @@ tabrun is a fun experiment with honest bookkeeping, not a validated benchmark. T
   `--seed`) are not enforced by a sandbox.
 - **AI-assisted.** Much of the code was written with AI coding assistants. Records 3, 4 and 7 were found by an
   automated LLM-agent search over `train.py` and `prior.py`, then measured under the same rules as every other
-  record.
+  record. Record 8 was also developed with an AI coding assistant.
 
 ## Credits and lineage
 
