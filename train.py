@@ -10,7 +10,7 @@ row (attention over features + readout tokens) blocks -> ICL transformer over ro
 KV cache, no ECOC (the head covers MAX_CLASSES directly). ``tools/check_port.py`` checks it against upstream.
 Optimizer, schedule and data stream: TabICLv2 stage 1 (Muon, warmup-cosine).
 
-The README ("How the current record trains") describes the whole record-7 recipe; the leaderboard and the record
+The README ("How the current record trains") describes the current recipe. The leaderboard and the record
 commits say what each record changed. In short:
 
 Record 5: ``predict`` applies deterministic column rules first (``preprocess``: target encoding of
@@ -48,7 +48,11 @@ Record 7 (found by an automated LLM-agent search, built on record 6):
         GPU-made views drawn from the last 16 groups (``--replay-buffer``);
       - the cell stack is half as wide (``cell_dim`` 64 with 2 heads);
       - no gradient clip (it never binds).
-With one GPU the same defaults give one pass of 32 tables per step in phase 1 and four passes of 8 in the long phase.
+
+Record 8: start with 768 rows and switch to longer tables at step 1500. Both phases use one pass
+of 16 tables per GPU, with at most 384 training queries per table. Overlap compilation of independent
+blocks inside the timed run. Prediction adds shifted three-column and selected two-column histograms
+to the existing evidence projection. Each prediction still uses a single forward pass.
 """
 from __future__ import annotations
 
@@ -57,6 +61,8 @@ import json
 import math
 import os
 import random
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -85,7 +91,7 @@ _SEQ_MIN = int(os.environ.get("TABRUN_SEQ_MIN", "512") or 0)
 _SEQ_MAX = int(os.environ.get("TABRUN_SEQ_MAX", "4096") or 0)
 _SEQ_LOG = os.environ.get("TABRUN_SEQ_LOG", "1") == "1"
 _FEATURE_BUDGET = int(os.environ.get("TABRUN_FEATURE_BUDGET", "105000") or 0)
-_PRIOR_SWITCH = int(os.environ.get("TABRUN_PRIOR_SWITCH", "2000") or 0)
+_PRIOR_SWITCH = int(os.environ.get("TABRUN_PRIOR_SWITCH", "1500") or 0)
 _PRIOR_SWITCH_END = int(os.environ.get("TABRUN_PRIOR_SWITCH_END", "0") or 0)
 _TF_MIN = float(os.environ.get("TABRUN_TRAIN_FRAC_MIN", "0") or 0)
 _TF_MAX = float(os.environ.get("TABRUN_TRAIN_FRAC_MAX", "0") or 0)
@@ -121,6 +127,7 @@ CONFIG = dict(num_classes=MAX_CLASSES, cell_dim=64, embed_layers=3, embed_heads=
               stride_bounds=(16, 48),  # training-only token stride of wide tables, see RowEmbedding.forward
               quantile_features=os.environ.get("TABRUN_QUANT", "1") == "1",  # train-rank view, see CellEmbedding
               class_evidence_bins=16, icl_context_layers=4,
+              predict_bins=128, predict_evidence_gain=1.4, predict_row_scale=0.9, predict_interaction_gain=0.7,
               think_tokens=_THINK,  # learned unlabelled ICL context rows, see ICL.forward
               # labels in the column context only (early gain, merged with the default by step 1250; off)
               context_labels=os.environ.get("TABRUN_CTXLAB", "0") == "1",
@@ -139,6 +146,7 @@ class LogScale(nn.Module):
         super().__init__()
         self.cap = cap
         self.factor = factor
+        self.eval_factor = 1.0
         self.head_scale = nn.Parameter(torch.rand(heads))
         self.gate = None
         if gate_hidden:  # GatedLogScale: extra factor 1 + tanh(g(q)), initialised to 1
@@ -152,7 +160,7 @@ class LogScale(nn.Module):
         # different feature counts and context sizes.
         cap = self.cap or _CAP_ALL
         n_eff = min(n_keys, cap) if cap > 0 else n_keys
-        factor = self.factor
+        factor = self.factor if self.training else self.factor * self.eval_factor
         log_n = (torch.scalar_tensor(n_eff, dtype=torch.float64, device=q.device).clamp_min(1).log()
                  if torch.compiler.is_compiling() else math.log(max(n_eff, 1)))
         if factor != 1.0:
@@ -260,17 +268,23 @@ def local_class_evidence(q: Tensor, y: Tensor, classes: int, bins: int) -> Tenso
     Quantiles use context values only. For a context cell, both frequencies omit its
     own label. Query cells read the whole context histogram and never update it.
     """
-    B, R, C = q.shape
-    n = y.size(1)
     ids = ((q * (0.5 / math.sqrt(3.0)) + 0.5) * bins).long().clamp_(0, bins - 1)
+    return binned_evidence(ids, y, classes, bins)
+
+
+@torch.no_grad()
+def binned_evidence(ids: Tensor, y: Tensor, classes: int, bins: int) -> Tensor:
+    """Local class evidence for integer bin IDs, including packed pairs and triples."""
+    B, R, C = ids.shape
+    n = y.size(1)
     joint_ids = ids[:, :n].transpose(1, 2) * classes + y[:, None]
     ones = torch.ones_like(joint_ids, dtype=torch.float32)
     hist = ones.new_zeros(B, C, bins * classes).scatter_add_(2, joint_ids, ones)
     hist = hist.unflatten(-1, (bins, classes))
     marginal_counts = hist[:, 0].sum(1)
     counts = hist[
-        torch.arange(B, device=q.device)[:, None, None],
-        torch.arange(C, device=q.device)[None, None, :],
+        torch.arange(B, device=ids.device)[:, None, None],
+        torch.arange(C, device=ids.device)[None, None, :],
         ids,
     ]
     own = F.one_hot(y, classes).to(counts.dtype)
@@ -283,6 +297,79 @@ def local_class_evidence(q: Tensor, y: Tensor, classes: int, bins: int) -> Tenso
     # Shrink towards the marginal by eight pseudo-observations, and scale down
     # departures from the marginal when context evidence is sparse.
     return (counts - mass * marginal) / ((mass + 8) * (marginal + 0.01).sqrt())
+
+
+@torch.no_grad()
+def triple_evidence(q: Tensor, idx: Tensor, y: Tensor, classes: int) -> Tensor:
+    """Use two rank grids for each three-column group, offset by half a bin.
+
+    The shifted grid has two half-width edge bins on each axis. Both grids
+    contribute input features to the same learned projection.
+    """
+    u = q[..., idx[:, :3]] * (0.5 / math.sqrt(3.0)) + 0.5
+    total = 0.
+    for offset, size in ((0., 8), (0.5, 9)):
+        i, j, k = (u * 8 + offset).long().clamp_(0, size - 1).unbind(-1)
+        total = total + binned_evidence((i * size + j) * size + k, y, classes, size**3)
+    return total / 2
+
+
+@torch.no_grad()
+def interaction_scores(rank: Tensor, y: Tensor, bins: int) -> Tensor:
+    """Score each column pair by its joint association with the context labels.
+
+    Center rank-bin and class indicators and sum squared third moments.
+    Subtract the diagonal of the squared sum to discount chance interactions
+    in sparsely occupied bins. The diagonal also sets the normalization scale.
+    """
+    rows, cols = rank.shape
+    ids = ((rank * (0.5 / math.sqrt(3.0)) + 0.5) * bins).long().clamp_(0, bins - 1)
+    feat = rank.new_zeros(rows, cols, bins).scatter_(2, ids.unsqueeze(-1), 1.)
+    feat -= feat.mean(0)
+    labels = F.one_hot(y).float()
+    labels -= labels.mean(0)
+    energy = feat.square().sum(-1)
+    diagonal = (energy.T @ (energy * labels.square().sum(-1, keepdim=True))).float()
+    basis = feat.flatten(1)
+    strength = rank.new_zeros(cols, cols)
+    for label in labels.unbind(1):
+        joint = basis.T @ (basis * label[:, None])
+        strength += joint.view(cols, bins, cols, bins).float().square().sum((1, 3))
+    return ((strength - diagonal) / (diagonal + 4.)).fill_diagonal_(-1.e4)
+
+
+@torch.no_grad()
+def selected_evidence(q: Tensor, y: Tensor, classes: int) -> Tensor:
+    """One partner per column, chosen from labelled rows of the opposite parity.
+
+    Test queries use the same partners as odd context rows. Each histogram
+    uses all labelled rows and removes a context row's own contribution.
+    """
+    batch, rows, cols = q.shape
+    n = y.size(1)
+    if n < 8 or cols < 2:
+        return q.new_zeros(batch, rows, cols, classes)
+    if batch != 1:
+        return torch.cat([selected_evidence(x[None], t[None], classes) for x, t in zip(q, y)])
+    sample = min(8192, n // 2)
+    bins = max(4, min(32, 2048 // cols, int(math.sqrt(sample / 4.))))
+    resolution = max(8, min(64, 2 ** math.ceil(math.log2(math.sqrt(n / 16.)))))
+    columns = torch.arange(cols, device=q.device)
+    even = torch.arange(sample, device=q.device) * (n // 2) // sample * 2
+
+    def evidence(chosen, stop):
+        scores = interaction_scores(q[0, chosen], y[0, chosen], bins)
+        confidence, partner = scores.max(1)
+        weight = (confidence - 0.15).clamp_min(0.) / (confidence.clamp_min(0.) + 2.)
+        idx = torch.stack((columns, partner), 1)
+        u = q[:, :stop, idx] * (0.5 / math.sqrt(3.0)) + 0.5
+        i, j = (u * resolution).long().clamp_(0, resolution - 1).unbind(-1)
+        value = binned_evidence(i * resolution + j, y, classes, resolution**2)
+        return value.mul_(weight[None, None, :, None])
+
+    out = evidence(even, rows)
+    out[:, :n:2] = evidence(even + 1, n)[:, :n:2]
+    return out
 
 
 class CellEmbedding(nn.Module):
@@ -350,7 +437,8 @@ def group_index(C: int, G: int, bounds, device) -> Tensor:
 class RowEmbedding(nn.Module):
     def __init__(self, num_classes, cell_dim, embed_layers, embed_heads, inducing_points, group_size, frequencies,
                  readout_tokens, raw_features=False, stride_bounds=(), quantile_features=False,
-                 context_labels=False, class_evidence_bins=0, col_layers=None, **_):
+                 context_labels=False, class_evidence_bins=0, col_layers=None, predict_bins=None,
+                 predict_evidence_gain=1., predict_row_scale=1., predict_interaction_gain=0., **_):
         super().__init__()
         # ``col_layers``: the first ``col_layers`` of the ``embed_layers`` interleaved layers have a column block
         # (induced attention over the rows); the others are row blocks only. None (configs of records 0-6) = all.
@@ -360,6 +448,9 @@ class RowEmbedding(nn.Module):
                                   quantile_features=quantile_features,
                                   evidence_classes=num_classes if class_evidence_bins else 0)
         self.class_evidence_bins = class_evidence_bins
+        self.predict_bins = predict_bins or class_evidence_bins
+        self.predict_evidence_gain = predict_evidence_gain
+        self.predict_interaction_gain = predict_interaction_gain
         self.quantile_features = quantile_features
         self.y_emb = nn.Embedding(num_classes, cell_dim)
         # ``context_labels``: the label enters only the column-attention context (the train cells the inducing
@@ -380,6 +471,8 @@ class RowEmbedding(nn.Module):
                                                        factor=_LS_FACTOR_ROW or _LS_FACTOR),
                                               use_rope=True, efficient_attention=True)
                                         for _ in range(embed_layers))
+        for block in self.row_blocks:
+            block.scale.eval_factor = predict_row_scale
         self.norm = nn.RMSNorm(cell_dim)
 
     def forward(self, x: Tensor, y: Tensor) -> Tensor:  # x [B, R, C], y [B, n_train] -> [B, R, K * D]
@@ -394,13 +487,23 @@ class RowEmbedding(nn.Module):
         q = train_quantiles(x, n) if self.quantile_features or self.class_evidence_bins else None
         evidence = None
         if self.class_evidence_bins:
-            evidence = local_class_evidence(q[..., idx[:, 0]], y, self.y_emb.num_embeddings,
-                                            self.class_evidence_bins)
+            classes = self.y_emb.num_embeddings
+            bins = self.class_evidence_bins if self.training else self.predict_bins
+            evidence = local_class_evidence(q[..., idx[:, 0]], y, classes, bins)
+            if not self.training:
+                gain = self.predict_interaction_gain
+                if gain:
+                    if idx.size(1) >= 3:
+                        evidence = evidence + gain * triple_evidence(q, idx, y, classes)
+                    evidence = evidence + gain * selected_evidence(q, y, classes)
+                evidence = evidence * self.predict_evidence_gain
         x = self.cell(x, n, idx, q, evidence)
         if self.ctx_y_emb is None:
             x = torch.cat([x[:, :n] + self.y_emb(y)[:, :, None], x[:, n:]], 1)
         readout = self.readout.expand(B, R, K, -1)
-        table = rope_table(K + x.size(2), self.readout.size(1) // self.row_blocks[0].heads, x.device)
+        # A spare position keeps both rotary slices shorter than the table
+        # in every training layer, so their compiled shape guards agree.
+        table = rope_table(K + x.size(2) + int(self.training), self.readout.size(1) // self.row_blocks[0].heads, x.device)
         if UNIFY_COL_LAYOUT and len(self.col_blocks) > 1:
             # give the first column block the memory layout of the later ones (the cell part of a
             # [B, R, K + C, D] row tensor). The compiled Block guards on input strides, so the first layer's column
@@ -418,7 +521,11 @@ class RowEmbedding(nn.Module):
                 x = xc.transpose(1, 2)
             x = torch.cat([readout, x], 2)  # [B, R, K + C, D]: rows attend over their cells
             last = i == len(self.row_blocks) - 1
-            x = row(x[:, :, :K] if last else x, x, table)
+            # Give every row block a distinct contiguous query view. Only
+            # the last layer's short slice requires a copy.
+            length = K if last else x.size(2)
+            query = x[:, :, :length].contiguous() if self.training else (x[:, :, :K] if last else x)
+            x = row(query, x, table)
             readout, x = x[:, :, :K], x[:, :, K:]
         return self.norm(readout).flatten(-2)
 
@@ -761,12 +868,12 @@ class StepBatches(torch.utils.data.IterableDataset):
 
         info = torch.utils.data.get_worker_info()
         w, W = (info.id, info.num_workers) if info else (0, 1)
-        # Phase 1 is the record's stage-1 prior (fixed seq_len 1024, skewed feature counts). Phase 2 (from
+        # Phase 1 uses a fixed length of 768 and skewed feature counts. Phase 2 (from
         # ``_PRIOR_SWITCH``) keeps the expected row-embedding work T * C roughly constant while trading features
         # for rows: seq_len is log-uniform 512..4096 and the per-group feature cap is budget / seq_len. This
         # exposes the ICL to the long contexts most of the eval tasks use, at the same average step cost. The
         # feature budget caps T * C so activation memory is bounded as well.
-        base = dict(STAGES["stage1"])
+        base = dict(STAGES["stage1"], max_seq_len=768)
         long = dict(base)
         long.update(min_seq_len=_SEQ_MIN or None, max_seq_len=_SEQ_MAX, log_seq_len=_SEQ_LOG)
         if _TF_MAX:
@@ -798,9 +905,10 @@ def to_micro(batch, micro: int) -> list:
     the feature count to >= 2: a size-1 dimension triggers dynamo's 0/1 specialisation, and the first micro-batch
     with one active feature would force a full recompile mid-run."""
     X, y, d, seq_lens, train_sizes = (t.to_padded_tensor(0.0) if t.is_nested else t for t in batch)
-    m = micro if int(seq_lens.max()) == 1024 else min(micro, 8)
+    # The stream already chooses a group size for each phase. Row count
+    # alone cannot tell us which phase generated this group.
     out = []
-    for Xm, ym, dm, Tm, nm in zip(*(t.split(m) for t in (X, y, d, seq_lens, train_sizes))):
+    for Xm, ym, dm, Tm, nm in zip(*(t.split(micro) for t in (X, y, d, seq_lens, train_sizes))):
         assert (Tm == Tm[0]).all() and (nm == nm[0]).all(), "a micro-batch must not span prior groups"
         T, n = int(Tm[0]), int(nm[0])  # a micro-batch shares sequence length and train size
         out.append((Xm[:, :T, : max(2, int(dm.max()))].contiguous(), ym[:, :T].contiguous(), dm.clone(), T, n))
@@ -844,8 +952,7 @@ def thin_queries(X: Tensor, y: Tensor, n: int, cap: int, gen: torch.Generator) -
 
 def _reserved_cpus(n_cores: int) -> set[int]:
     """The hardware threads of the last ``n_cores`` physical cores of this job's CPU set (with their HT siblings),
-    or an empty set if the set is too small. Linux numbers the second hyperthread of core c as c + n_cpus / 2
-    (on the H200 nodes: 0-17,98-111 and 128-145,226-239); no files are read."""
+    or an empty set if the set is too small. Assumes the second thread of core c is c + n_cpus / 2."""
     try:
         allowed, half = os.sched_getaffinity(0), (os.cpu_count() or 0) // 2
     except AttributeError:
@@ -953,6 +1060,43 @@ class Saver:
         self.thread.start() if background else write()
 
 
+def warm_shared_row(row, device, generator):
+    """Trace unequal query and key lengths first, assigning independent shape symbols."""
+    layer = row.row_blocks[0]
+    dim = row.readout.size(1)
+    kv = torch.randn(8, 193, 23, dim, device=device, generator=generator, requires_grad=True)
+    table = rope_table(kv.size(2) + 1, dim // layer.heads, device)
+    layer(kv[:, :, :4].contiguous(), kv, table).float().sum().backward()
+    row.zero_grad(set_to_none=True)
+
+
+def compiler_helper(device, config, seed):
+    """Compile the column and ICL blocks concurrently with the rank's cell and row blocks.
+
+    The helper uses this rank's GPU and its fresh, timed compiler cache. It
+    creates a separate model and synthetic inputs. Only compiled code is shared.
+    """
+    torch.cuda.set_device(device)
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cudnn.allow_tf32 = True
+    torch._dynamo.config.optimize_ddp = False
+    _short_autotune()
+    torch.manual_seed(seed)
+    model = Model(**config).to(device)
+    for module in (*model.row.col_blocks.modules(), *model.icl.layers):
+        if isinstance(module, Block):
+            module.compile(dynamic=True, options={"shape_padding": False})
+    x = torch.randn(8, 1000, 37, device=device)
+    y = torch.randint(0, 2, (8, 1000), device=device)
+    with torch.autocast("cuda", dtype=torch.bfloat16):
+        logits = model(x, y[:, :601])
+        objective = F.cross_entropy(logits.flatten(0, 1).float(), y[:, 601:].flatten())
+    objective.backward()
+    torch.cuda.synchronize()
+    if not torch.isfinite(objective):
+        raise ValueError("Nonfinite compiler test objective")
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--out", required=True)
@@ -961,11 +1105,11 @@ def main() -> None:
                         "and the final anneal below ~0.2 of the peak LR is what carries a run over r = 1)")
     p.add_argument("--batch-size", type=int, default=32, help="global, split across ranks")
     p.add_argument("--micro-batch-size", type=int, default=None,
-                   help="tables per forward/backward pass in phase 1 (1024-row tables); a prior group (tables "
+                   help="tables per forward/backward pass in phase 1 (768-row tables). A prior group (tables "
                         "sharing rows, train rows and features) is one micro-batch. Default: the rank's whole "
                         "batch in one pass (the host time of a pass does not depend on its size, "
                         "and the host is what bounds the step)")
-    p.add_argument("--micro-batch-size-long", type=int, default=8,
+    p.add_argument("--micro-batch-size-long", type=int, default=16,
                    help="tables per pass (and per prior group) in the long-context phase")
     p.add_argument("--group-size", type=int, default=None, help="unused (kept for old command lines)")
     p.add_argument("--fresh", type=float, default=None,
@@ -974,7 +1118,7 @@ def main() -> None:
     p.add_argument("--fresh-frac", type=float, default=0.25,
                    help="share of a rank's tables that come fresh from the CPU prior when --fresh "
                         "is not given. 0.25 on 2 GPUs: one fresh group of 16 tables every fourth step per rank "
-                        "in phase 1, one fresh group of 8 every second step in the long phase. At half of the "
+                        "in both phases. At half of the "
                         "tables fresh (record 6) the prior workers ran near their capacity and competed with "
                         "the trainer for the CPU (see the module docstring)")
     p.add_argument("--fresh-long", type=float, default=None,
@@ -987,7 +1131,7 @@ def main() -> None:
                    help="steps prefetched per prior worker. A worker makes a fresh group of 16 tables "
                         "(~7 s of work) about every 180 steps; 6 steps per worker put it 270 steps ahead of the "
                         "trainer (with 2 it was late: 8-10 ms of data wait per step)")
-    p.add_argument("--train-query-cap", type=int, default=0,
+    p.add_argument("--train-query-cap", type=int, default=384,
                    help="uniformly subsample training queries per task; all context rows are retained; 0 disables")
     p.add_argument("--lr", type=float, default=1.2e-3)
     p.add_argument("--stride-until", type=int, default=4_000,
@@ -997,7 +1141,7 @@ def main() -> None:
     p.add_argument("--restart-steps", type=int, default=3_000,
                    help="length of each further cosine cycle after --steps, for runs that have not crossed by then")
     p.add_argument("--restart-lr", type=float, default=0.4, help="start of a further cycle as a fraction of --lr")
-    p.add_argument("--restart-cycles", type=int, default=2, help="number of further cycles before the run gives up")
+    p.add_argument("--restart-cycles", type=int, default=0, help="number of further cycles before the run gives up")
     p.add_argument("--clip", type=float, default=0.0,
                    help="global gradient-norm clip; 0 = off (the norm stays below 4, a clip at 10 "
                         "never binds and its norm reduction costs ~2 ms of every step)")
@@ -1015,16 +1159,17 @@ def main() -> None:
     p.add_argument("--tiny", action="store_true", help="smoke tests")
     p.add_argument("--model", default="", help="research only: CONFIG overrides, e.g. 'embed_layers=4,icl_layers=8'")
     p.add_argument("--compile", action=argparse.BooleanOptionalAction, default=True, help="compile the model inside the timed run")
+    p.add_argument("--overlap-compile", action=argparse.BooleanOptionalAction, default=True,
+                   help="compile independent CUDA regions concurrently in the fresh per-rank cache")
     p.add_argument("--muon-graph", action=argparse.BooleanOptionalAction, default=True,
                    help="capture the static Muon update in a CUDA graph; CPU remains eager")
     p.add_argument("--muon-bf16", action=argparse.BooleanOptionalAction, default=True, help="BF16 Newton-Schulz products; FP32 momentum and weights")
     p.add_argument("--limit-steps", type=int, default=None, help="research canary only; preserve the LR schedule")
     p.add_argument("--ddp-bucket-mb", type=float, default=8.0,
-                   help="gradient all-reduce bucket size; smaller buckets overlap the collectives with the last "
-                        "micro-batch's backward (NCCL P2P is disabled on this cluster, so the reduce is slow)")
+                   help="gradient all-reduce bucket size in MB. Smaller buckets allow overlap with the backward "
+                        "pass of the last micro-batch when NCCL P2P is disabled")
     p.add_argument("--ddp-compress", choices=("bf16", "fp16", "none"), default="bf16",
-                   help="compress the all-reduced gradient buckets (NCCL does not use P2P here, so the reduce "
-                        "traffic is on the critical path; bf16 keeps the fp32 range)")
+                   help="compress the all-reduced gradient buckets. BF16 keeps the FP32 range")
     p.add_argument("--ddp-static", action="store_true", help="DDP static_graph (same parameter set every step)")
     args = p.parse_args()
     ck = torch.load(args.resume, map_location="cpu", weights_only=True) if args.resume else None
@@ -1081,17 +1226,23 @@ def main() -> None:
     if ck is not None and "ema_state_dict" in ck:
         for e, n in zip(ema, ema_names):
             e.copy_(ck["ema_state_dict"][n])
+    helper = None
     if args.compile:
-        # A cold per-run cache keeps compilation inside the record clock. It lives on local disk (/tmp): the
-        # workspace is NFS, where writing the thousands of small Triton cache files is slow and sometimes fails.
+        # A fresh per-rank cache keeps compilation inside the record clock.
+        # Use the system temporary directory or the configured scratch disk.
         try:
             cache_root = tempfile.mkdtemp(prefix=f"tabrun-compile-r{rank}-",
-                                          dir=os.environ.get("TABRUN_CACHE_ROOT", "/tmp"))
+                                          dir=os.environ.get("TABRUN_CACHE_ROOT"))
         except OSError:  # no local scratch: fall back to the run directory
             cache_root = os.path.join(os.path.abspath(args.out), f"compile-rank{rank}")
             os.makedirs(cache_root, exist_ok=True)
         os.environ["TORCHINDUCTOR_CACHE_DIR"] = os.path.join(cache_root, "inductor")
         os.environ["TRITON_CACHE_DIR"] = os.path.join(cache_root, "triton")
+        if args.overlap_compile and "cuda" in device:
+            os.environ["TORCHINDUCTOR_COMPILE_THREADS"] = "4"
+            torch._inductor.config.compile_threads = 4
+            helper = subprocess.Popen([sys.executable, "-B", __file__, "--compiler-helper", device,
+                                       json.dumps(raw.config), str(args.seed)])
         torch._dynamo.config.optimize_ddp = False
         _short_autotune()
         # Regional compilation: every attention block and the cell embedding is compiled on its own (blocks of the
@@ -1103,12 +1254,9 @@ def main() -> None:
     if master:
         print(f"phase: model+opt ready {time.time() - t0:.1f}s", flush=True)
     # Data plan: of the rank's micro-batches of a step, ``--fresh`` come from the CPU prior and the rest are
-    # GPU-augmented views (``augment``) of recent fresh micro-batches. With batch 32 that is one fresh and one
-    # replayed micro-batch per rank and step; a replayed view trains as well as a fresh dataset (measured) and
-    # halves the CPU load, which the cheaper stride steps would otherwise saturate.
+    # GPU-augmented views (``augment``) of recent fresh micro-batches. With the default two ranks,
+    # each rank generates a fresh group of 16 tables every fourth step and replays on the other steps.
     per_rank = args.batch_size // world
-    # phase 1 runs the rank's tables in one pass (one prior group, one table shape); the long-context
-    # phase keeps passes of 8 tables, i.e. two shapes per rank and step on 2 GPUs.
     micro = (min(args.micro_batch_size or per_rank, per_rank), min(args.micro_batch_size_long, per_rank))
     if args.fresh is None:  # groups per rank and step that carry ``--fresh-frac`` of the rank's tables
         fresh_plan = tuple(args.fresh_frac * per_rank / m for m in micro)
@@ -1127,16 +1275,26 @@ def main() -> None:
         # optimizer state and the global RNG are untouched, and the gradients are dropped before DDP is attached.
         gen = torch.Generator(device=device)
         gen.manual_seed(1234567)
-        # 8 tables whatever the training passes hold: the compiler gives sizes that are equal in its first trace
-        # one symbol, and a 16-table batch equals the last size of the row blocks' rotary table (16). Compiled
-        # that way, the first 8-table pass of the long-context phase recompiled for 13 s (measured, step 2001).
+        # Distinct sizes in the first trace get independent symbolic dimensions.
         Xw = torch.randn(8, 1000, 37, device=device, generator=gen)
         yw = torch.randint(0, 2, (8, 1000), device=device, generator=gen)
         with amp:
+            warm_shared_row(raw.row, device, gen)
             lw = F.cross_entropy(raw(Xw, yw[:, :601]).flatten(0, 1).float(), yw[:, 601:].flatten())
         lw.backward()
         raw.zero_grad(set_to_none=True)
         torch.cuda.synchronize()
+        if helper is not None:
+            try:
+                if helper.wait(timeout=120):
+                    raise RuntimeError("The compiler helper failed")
+            except subprocess.TimeoutExpired:
+                helper.kill()
+                helper.wait()
+                raise
+            counters = torch._dynamo.utils.counters["inductor"]
+            print(f"rank {rank} in-run graph hits {counters['fxgraph_cache_hit']} "
+                  f"misses {counters['fxgraph_cache_miss']}", flush=True)
         if master:
             print(f"phase: warmup compile done {time.time() - t0:.1f}s", flush=True)
     if ddp:
@@ -1200,8 +1358,7 @@ def main() -> None:
         views = []
         n_tables = sum(f[0].size(0) for f in fresh)
         if n_tables < per_rank:
-            # Views fill the step up to the rank's table count (a buffer entry is one micro-batch; long-context
-            # micro-batches hold at most 8 tables, so a step may need several of them).
+            # Views fill the step up to the rank's table count. One buffer entry is one micro-batch.
             gen = torch.Generator(device=device)
             gen.manual_seed(int(np.random.SeedSequence([args.seed, rank, step, 1]).generate_state(1)[0]))
             j = 0
@@ -1278,4 +1435,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) == 5 and sys.argv[1] == "--compiler-helper":
+        compiler_helper(sys.argv[2], json.loads(sys.argv[3]), int(sys.argv[4]))
+    else:
+        main()
