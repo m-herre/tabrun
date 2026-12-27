@@ -84,7 +84,7 @@ def save(fig, name, mode):
 def fig_records(mode):
     th = THEMES[mode]
     fig, ax = plt.subplots(figsize=(8.6, 3.9), facecolor=th["bg"])
-    fig.subplots_adjust(left=0.10, right=0.98, top=0.78, bottom=0.14)
+    fig.subplots_adjust(left=0.07, right=0.98, top=0.78, bottom=0.14)
     style(ax, th)
     ax.grid(axis="x", visible=False)
     prev = None
@@ -92,27 +92,22 @@ def fig_records(mode):
         t = [s["c"]["time_s"] / 3600 for s in DATA[lab]]
         m = st.mean(t)
         col = th["accent"] if i == len(RECORDS) - 1 else th["ramp"][i]
-        # Mark the mean without implying a zero baseline on the log scale.
-        ax.hlines(m, i - 0.34, i + 0.34, lw=4, color=col, zorder=2)
-        ax.scatter([i + (j - (len(t) - 1) / 2) * 0.073 for j in range(len(t))], t, s=16, zorder=3,
+        ax.bar(i, m, width=0.62, color=col, zorder=2)
+        ax.scatter([i + (j - (len(t) - 1) / 2) * 0.05 for j in range(len(t))], t, s=12, zorder=3,
                    color=th["bg"], edgecolor=th["ink2"], linewidth=0.8)
-        txt = f"{m:.2f} h" if m >= 1 else f"{m * 60:.1f} min" if m * 60 < 10 else f"{m * 60:.0f} min"
-        ax.text(i, max(t) * 1.13, txt, ha="center", va="bottom", fontsize=9.5, color=th["ink"], weight="bold")
+        txt = f"{m:.2f} h" if m >= 1 else f"{m * 60:.0f} min"
+        ax.text(i, max(t) + 0.08, txt, ha="center", va="bottom", fontsize=9.5, color=th["ink"], weight="bold")
         if prev:
-            ax.text(i, max(t) * 1.62, f"−{(1 - m / prev) * 100:.0f}%", ha="center", va="bottom",
+            ax.text(i, max(t) + 0.33, f"−{(1 - m / prev) * 100:.0f}%", ha="center", va="bottom",
                     fontsize=8.5, color=th["ink2"])
         prev = m
     ax.set_xticks(range(len(RECORDS)), [f"record {l}" for l, _ in RECORDS])
-    ax.set_ylabel("Time to reach CatBoost (log scale)")
-    ax.set_yscale("log")
-    ax.set_yticks([2 / 60, 5 / 60, 10 / 60, 20 / 60, 0.5, 1, 2, 4],
-                  ["2 min", "5 min", "10 min", "20 min", "30 min", "1 h", "2 h", "4 h"])
-    ax.yaxis.set_minor_locator(NullLocator())
-    ax.set_ylim(1 / 60, 7)
+    ax.set_ylabel("hours to reach CatBoost (r ≤ 1)")
+    ax.set_ylim(0, 4.3)
     ax.set_xlim(-0.6, len(RECORDS) - 0.4)
     total = st.mean(s["c"]["time_s"] for s in DATA["0"]) / st.mean(s["c"]["time_s"] for s in DATA[RECORDS[-1][0]])
-    title(fig, th, f"From 3.1 hours to {m * 60:.1f} minutes ({total:.0f}× faster)",
-          "Lines show means, dots show seeds, and percentages show time saved since the previous record. Record 5 uses 8 seeds.")
+    title(fig, th, f"From 3.1 hours to 2 minutes: {total:.0f}× faster in under ten weeks",
+          "Bar = mean crossing time on 2× RTX PRO 6000, dots = individual seeds (3 seeds for records 0–4, 8 from record 5 on)")
     save(fig, "records", mode)
 
 

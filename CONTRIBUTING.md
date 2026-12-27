@@ -20,8 +20,12 @@ New records, bug reports and questions are all welcome. Open an issue or a pull 
 5. **Add the record folder.** Copy `runs/NAME` without the snapshots (`*.pt`) to `records/YYYYMMDD_rN`, with
    `launched.txt`, `seed*/crossing.json`, `seed*/meta.json`, `seed*/code/`, the logs and the eval JSONs. Check that
    the logs contain no private paths or host names you don't want to publish.
-6. **Describe it.** Add a leaderboard row to the README. Put a short explanation of what changed and why it is
-   faster in the pull request.
+6. **Describe it.** Put a short explanation of what changed and why it is faster in the pull request, with the
+   crossing time and step of every seed.
+7. **Leave everything else alone.** A record pull request holds only the training code (`train.py`, `prior.py` and
+   helper files they need) and the record folder. Don't touch the README, the figures (`assets/`), `tools/` or other
+   documentation. The reviewer adds the leaderboard row and updates the README and the figures, in their existing
+   design.
 
 Records are reviewed by hand. Rules 1 and 9 (no real data, no network, no files besides the repo code; `--seed`
 drives all randomness) are not enforced by a sandbox, so make it easy to see that your change respects them.
