@@ -1,0 +1,272 @@
+% tabrun technical report (ASD-STE100 style). Build: latexmk -pdf main.tex; figures: figures.py
+\documentclass[11pt,twocolumn]{article}
+\usepackage[a4paper,margin=1.9cm,top=1.8cm,bottom=2.0cm,columnsep=0.7cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{newtxtext,newtxmath}
+\usepackage{microtype,graphicx,booktabs,xcolor,titlesec,caption,enumitem,fancyhdr}
+\usepackage[round]{natbib}
+\usepackage[hyphens]{url}
+\usepackage{flushend}
+\usepackage{hyperref}
+\definecolor{coregreen}{HTML}{01BC2B}
+\definecolor{deepgreen}{HTML}{09781B}
+\definecolor{slate}{HTML}{0F172A}
+\definecolor{coolgrey}{HTML}{64748B}
+\hypersetup{colorlinks,allcolors=deepgreen,pdftitle={tabrun: A Speedrun for Tabular Foundation Models},pdfauthor={Markus Herre},pdfsubject={Technical report, CORE Labs, TU Clausthal},pdfkeywords={tabular foundation models, in-context learning, speedrun, pretraining}}
+\titleformat{\section}{\sffamily\bfseries\large\color{slate}}{\thesection}{0.6em}{}
+\titlespacing*{\section}{0pt}{1.6ex plus .4ex}{0.7ex}
+\titleformat{\paragraph}[runin]{\sffamily\bfseries\small\color{slate}}{}{0pt}{}[.]
+\titlespacing*{\paragraph}{0pt}{0.9ex plus .3ex}{0.6em}
+\captionsetup{font=small,labelfont={sf,bf},skip=5pt}
+\setlist{nosep,leftmargin=1.3em}
+\setlength{\parskip}{0pt}
+\pagestyle{fancy}\fancyhf{}\renewcommand{\headrulewidth}{0pt}
+\fancyfoot[L]{\sffamily\footnotesize\color{coolgrey}CORE Labs technical report}
+\fancyfoot[R]{\sffamily\footnotesize\color{coolgrey}\thepage}
+\newcommand{\agent}{\textsuperscript{$\dagger$}}
+
+\begin{document}
+\twocolumn[{%
+\begin{center}
+  \href{https://www.core-network.ai/}{\includegraphics[height=12mm]{core_logo.pdf}}\par\vspace{4mm}
+  {\sffamily\bfseries\LARGE\color{slate} tabrun: A Speedrun for Tabular Foundation Models\par}\vspace{3.5mm}
+  {\large Markus Herre\par}\vspace{1mm}
+  {\normalsize \href{https://www.core-network.ai/}{CORE Labs} (\textbf{CO}gnitive \textbf{RE}search), TU Clausthal, Germany\par}\vspace{0.5mm}
+  {\small \href{mailto:markus.herre@tu-clausthal.de}{markus.herre@tu-clausthal.de}\quad$\cdot$\quad December 2026\quad$\cdot$\quad \url{https://github.com/m-herre/tabrun}\par}\vspace{3mm}
+  {\color{coregreen}\rule{\textwidth}{1.2pt}}\par\vspace{2.5mm}
+  \begin{minipage}{0.9\textwidth}\small
+  \textbf{\textsf{Abstract.}}
+  Pretraining is slow and expensive, and this slows down research on tabular foundation models.
+  We present tabrun, a speedrun for these models.
+  A run trains an in-context classifier from random weights, and it uses only synthetic tables.
+  The clock stops when the model matches the average error of default CatBoost on 98 real classification tasks.
+  The first record took 3.06 hours on two RTX PRO 6000 GPUs.
+  The current record takes 139 seconds, which is 79 times faster.
+  The current record needs 4.5 times fewer training steps, and each step takes 17.5 times less time.
+  This report gives the rules, the nine records, and the changes that made the runs faster.
+  The code, the logs and all records are public.
+  \end{minipage}\par\vspace{3mm}
+  {\color{coregreen}\rule{\textwidth}{0.5pt}}
+\end{center}
+\vspace{1mm}
+\begin{center}
+  \includegraphics[width=0.9\textwidth]{records.pdf}
+  \captionof{figure}{\textbf{The time to match CatBoost fell from 3.06 hours to 139 seconds.} Each bar is the mean time of one record on two RTX PRO 6000 GPUs. Each dot is one seed. Records 0--4 have 3 seeds. Records 5--8 have 8 seeds.}\label{fig:records}
+\end{center}\vspace{2mm}
+}]
+\thispagestyle{fancy}
+
+\section{Introduction}
+
+A tabular foundation model predicts the labels of a new table in one forward pass.
+It reads the labelled rows as context and does no training on the new table \citep{hollmann2023tabpfn,hollmann2025tabpfn}.
+The model learns this skill during pretraining on synthetic tables.
+
+Pretraining is the slow part of the research.
+A new idea for the architecture, the data or the optimizer needs a new pretraining run.
+If this run takes days, a small team can test only a few ideas.
+
+A speedrun makes this problem a competition.
+It fixes a target and measures the time to reach the target.
+Each new record starts from the code of the last record, so the improvements add up.
+This format works well for language models \citep{jordan2024modded} and for small tabular models \citep{ozturk2026speedrunning}.
+
+tabrun applies the format to a current architecture and a stronger target.
+The model starts from the small Kumo Tabular architecture \citep{qu2026kumo}.
+The synthetic tables come from the TabICLv2 prior \citep{qu2026tabiclv2}.
+The target is CatBoost with default parameters \citep{prokhorenkova2018catboost}, which is a strong and common baseline.
+
+In 67 days, nine records decreased the time from 3.06 hours to 139 seconds (Figure~\ref{fig:records}).
+A researcher can now test an idea in minutes.
+
+\begin{table*}[t]
+\centering\footnotesize\setlength{\tabcolsep}{4.5pt}
+\caption{\textbf{Fewer steps and faster steps both contribute to the speed.} Time and steps are means over all seeds. ``ms/step'' is the mean time divided by the mean number of steps, so it includes the start of the run. An automated search with LLM agents found the records with~\agent. All dates are in 2026.}\label{tab:records}
+\begin{tabular}{@{}clrrrl@{}}
+\toprule
+\# & Date & Time & Steps & ms/step & Main changes \\
+\midrule
+0 & 17 Oct & 3.06 h & 11,583 & 952 & Small Kumo Tabular architecture, TabICLv2 prior, Muon \\
+1 & 17 Oct & 1.87 h & 10,750 & 626 & Batched Muon, compiled training, one loss synchronization per step \\
+2 & 17 Oct & 1.42 h & 8,083 & 633 & More binary tables in the prior, shorter schedule, BF16 products in Muon \\
+3\agent & 19 Oct & 56.3 min & 6,833 & 494 & Three-layer cell embedding, a training phase with longer tables, more prior workers \\
+4\agent & 30 Oct & 38.8 min & 5,667 & 411 & Raw cell values as an input, Muon as one CUDA graph, replay of tables \\
+5 & 11 Nov & 19.8 min & 3,844 & 309 & Column rules at prediction, regional compilation, efficient attention \\
+6 & 11 Nov & 10.9 min & 5,094 & 128 & Fewer cell tokens for wide tables early in training, batch size 32 \\
+7\agent & 23 Nov & 4.9 min & 4,281 & 69 & Rank and class evidence as inputs, 8 in-context layers, half-width cell layers \\
+8 & 23 Dec & 2.3 min & 2,563 & 54 & Shorter tables, fewer queries, parallel compilation, evidence from feature pairs \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\section{The Speedrun}
+
+\paragraph{Tasks}
+The benchmark has 98 classification tasks from the lite version of BeyondArena \citep{purucker2026beyondiid}, which is part of TabArena \citep{erickson2025tabarena}.
+There are 73 binary tasks and 25 multiclass tasks.
+Each task uses its first split, which is random, grouped or temporal.
+The training part and the test part have at most 10,000 rows each.
+A table has at most 500 features.
+
+\paragraph{Score}
+The error of a task is $1-\text{ROC AUC}$ for binary tasks and the log-loss for multiclass tasks.
+The score $r$ is the geometric mean of the error ratios between the model and CatBoost:
+\begin{equation}
+  r = \exp\Bigl(\tfrac{1}{98}\textstyle\sum_{t=1}^{98} \log \frac{e_t + 0.01}{e_t^{\text{CatBoost}} + 0.01}\Bigr).
+\end{equation}
+CatBoost has $r=1$, and a lower score is better.
+The CatBoost error is the mean of three seeds with one fit each.
+
+\paragraph{Clock}
+The clock starts immediately before the training program starts.
+It includes imports, compilation, the generation of all tables and all training steps.
+The run writes a snapshot every 250 steps.
+The time of a run is the time of its first snapshot with $r \le 1$.
+The evaluation runs on a different GPU, and the clock does not include it.
+
+\paragraph{Rules}
+\begin{itemize}
+  \item Each run starts from random weights.
+  \item All training data is synthetic, and the run generates it while the clock runs.
+  \item The model makes one forward pass for each task. Ensembles and training on the task are not permitted.
+  \item The hardware is two RTX PRO 6000 GPUs, 64 CPU cores and 256~GB of memory.
+  \item The evaluation code does not change. All other code can change.
+\end{itemize}
+
+\paragraph{Record rule}
+A new record needs at least 8 seeds, and all of them must reach the target.
+The record time is the mean of all seeds.
+A one-sided Welch $t$-test compares the new times with the times of the last record, and it must give $p<0.05$.
+Records 0--5 used an earlier rule with 3 seeds.
+We measured record 5 again with 8 seeds, and this report uses the new measurement.
+
+
+\section{The Records}
+
+Table~\ref{tab:records} lists the nine records.
+Two factors explain the total gain of $79\times$.
+The number of steps decreased from 11,583 to 2,563, which is a factor of 4.5.
+The time per step decreased from 952~ms to 54~ms, which is a factor of 17.5.
+
+Most of the gain comes from faster steps.
+Record 6 shows this clearly.
+It needs more steps than record 5, but each step takes less than half of the time.
+
+Figure~\ref{fig:curves} shows the score during training.
+The score decreases quickly at the start and then slowly near the target.
+A run uses most of its time for the last few percent.
+Thus, a small improvement in quality can save much time.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{curves.pdf}
+  \caption{\textbf{A run uses most of its time for the last few percent.} Each line is one seed, and the number is the record. Bold lines are the seeds nearest to the mean time. Both axes are logarithmic.}\label{fig:curves}
+\end{figure}
+
+\section{What Made the Runs Faster}
+
+\paragraph{Remove work outside the model}
+The first program lost much time in the optimizer, in data transfers and in synchronization.
+Records 1 and 4 put the full Muon update \citep{jordan2024muon} into batched operations and then into one CUDA graph.
+Record 4 also removed the synchronization between the CPU and the GPU in each step.
+Compilation is also important in short runs.
+Record 8 compiles parts of the model in parallel, and its first step ends after 31~s.
+
+\paragraph{Use small tables first}
+A model can learn the basic skill from small tables, and these tables are cheap.
+In record 6, one token represents two or three columns of a wide table in the first 4,000 steps.
+Record 8 starts with tables of 768 rows.
+After 1,500 steps, the new tables have 512 to 4,096 rows.
+
+\paragraph{Use each table more than once}
+The CPU generates the synthetic tables, and this limits the speed of the training.
+Thus, the run uses each group of tables again with a new column order, new class codes and a new context split.
+In records 7 and 8, only one group in four is new.
+
+\paragraph{Give the model useful inputs}
+Tree models use the order of the values in a column.
+Record 7 gives the model the same information, because each cell also contains its rank in the column.
+Each cell also contains \emph{class evidence}, which shows the classes of the context rows with similar values.
+Record 8 calculates this evidence for pairs and triples of columns at prediction.
+The pairs and triples use weights that the model already has, so they add no training time.
+At step 2,000, record 8 has $r=1.018$ and record 7 has $r=1.050$.
+
+\paragraph{Prepare the columns}
+Record 5 added fixed column rules at prediction.
+They encode categorical columns with many levels, compress large numbers and mark missing values.
+The rules are the same for all tasks, and they use only the labelled rows.
+
+\section{The Current Record}
+
+\paragraph{Model}
+The model has 17.9 million parameters.
+Three cell layers with a width of 64 read the table along the columns and along the rows.
+They make one token for each row.
+Eight in-context layers with a width of 512 then process these tokens.
+The first four layers update the context rows and the query rows.
+The last four layers update only the query rows.
+Query rows do not exchange information.
+
+\paragraph{Training}
+Each step uses 32 tables, 16 on each GPU.
+A table has at most 384 query rows in training.
+The optimizer is Muon with a learning rate of $1.2\cdot10^{-3}$, a short warm-up and a cosine schedule of 6,000 steps.
+The evaluation uses an exponential moving average of the weights.
+
+\paragraph{Results}
+The eight seeds need between 120~s and 164~s.
+Figure~\ref{fig:slices} shows the score for groups of tasks.
+The model is best on multiclass tasks, with $r=0.896$, and on tiny tables, with $r=0.923$.
+CatBoost is better on binary tasks, where the model has $r=1.032$, and on large tables, where it has $r=1.058$.
+The mean error of the eight seeds is lower than the CatBoost error on 46 of the 98 tasks.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{slices.pdf}
+  \caption{\textbf{Record 8 is best on multiclass tasks and tiny tables.} Large dots are means over eight seeds, and small dots are the seeds. A score below 1 is better than CatBoost. The number of tasks is in parentheses.}\label{fig:slices}
+\end{figure}
+
+\section{Search with LLM Agents}
+
+An automated search with LLM agents found records 3, 4 and 7.
+The agents changed the training code and the prior, started runs and compared the scores.
+We then measured each candidate with the same rules as all other records.
+A speedrun is a good task for such a search, because it has one number, fixed rules and short runs.
+Shorter runs also make the search faster.
+
+\section{Limits}
+
+The 98 tasks are the target and also the development set, so later records can be partly specialized to them.
+The clock stops at the first snapshot that reaches the target, and this snapshot can be better by chance.
+The benchmark limits the size of the tables, and it contains only classification tasks.
+We also tested record 7 with the official BeyondArena-lite protocol for classification, which uses all rows.
+There it has an Elo of 968, compared with 1000 for default XGBoost and 1130 for default CatBoost.
+Its median prediction time is 0.06~s for 1,000 rows, which is the shortest time of the 41 methods in that comparison.
+All times are from one cluster, and a different CPU or GPU changes them.
+
+\section{Related Work}
+
+nanoTabPFN \citep{pfefferle2025nanotabpfn} is a short and readable version of TabPFN.
+Its speedrun \citep{ozturk2026speedrunning} uses one L40S GPU and a fixed ROC AUC target on a part of TabArena.
+Its best published record takes 0.92 minutes, which is 81 times faster than its baseline.
+tabrun uses a larger architecture, generates its data during the run and compares each task with CatBoost.
+It also adds a statistical test to the record rule.
+The format and the Muon optimizer come from the modded-nanogpt project \citep{jordan2024modded,jordan2024muon}.
+
+\section{Conclusion}
+
+Two GPUs can train a tabular foundation model from random weights to the level of default CatBoost on this benchmark in 139 seconds.
+Most of the gain comes from cheaper steps, and better inputs decrease the number of steps.
+The repository contains the code, the logs and the results of each seed.
+We invite other researchers to set the next record.
+
+\paragraph{Use of AI tools}
+AI assistants wrote much of the code and helped to write this report.
+The author is responsible for the content.
+
+{\small
+\bibliographystyle{plainnat}
+\bibliography{refs}
+}
+\end{document}

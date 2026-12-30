@@ -18,6 +18,7 @@ from a random init, only on synthetic tables generated during the run, until it 
 real classification tasks from TabArena. The clock runs from just before `torchrun` to the first passing snapshot.
 The current record is **139.39 seconds** (2.3 minutes averaged over 8 seeds) on 2× RTX PRO 6000.
 The first record took 3.06 hours.
+The [technical report](report/main.pdf) describes the rules, the records and what made them faster in four pages.
 
 The format follows [modded-nanogpt](https://github.com/KellerJordan/modded-nanogpt) and the
 [nanoTabPFN speedrun](https://github.com/borawhocodess/modded-nanotabpfn), which grew out of
@@ -338,6 +339,7 @@ The benchmark uses the clock at the first passing snapshot, as it does with a li
 | `tools/readme_figures.py`, `tools/readme_logo.py` | tool | the README figures and logo in `assets/` |
 | `slurm/record.sh` | frozen | launches the seeds and one watcher, launch ledger |
 | `slurm/*.sbatch` | hardware | Slurm jobs for training, the watcher, eval, export and the CatBoost reference |
+| `report/` | docs | the technical report (`main.pdf`), its LaTeX source and `figures.py` |
 | `records/` | results | one folder per record: launch ledger, crossing, logs, eval JSONs and the exact code of every seed |
 
 The eval data is not in git (see [Eval data](#eval-data)).
