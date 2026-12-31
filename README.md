@@ -10,6 +10,7 @@
   <img alt="from 3.06 h, 79× faster" src="https://img.shields.io/badge/record%200-3.06%20h-2a78d6">
   <img alt="target: CatBoost-default" src="https://img.shields.io/badge/target-CatBoost--default-52514e">
   <img alt="hardware: 2x RTX PRO 6000" src="https://img.shields.io/badge/hardware-2%C3%97%20RTX%20PRO%206000-52514e">
+  <a href="https://arxiv.org/abs/2612.48398"><img alt="arXiv: 2612.48398" src="https://img.shields.io/badge/arXiv-2612.48398-b31b1b"></a>
   <a href="LICENSE"><img alt="license: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-52514e"></a>
 </p>
 
@@ -18,6 +19,7 @@ from a random init, only on synthetic tables generated during the run, until it 
 real classification tasks from TabArena. The clock runs from just before `torchrun` to the first passing snapshot.
 The current record is **139.39 seconds** (2.3 minutes averaged over 8 seeds) on 2× RTX PRO 6000.
 The first record took 3.06 hours.
+The [technical report](https://arxiv.org/abs/2612.48398) ([PDF in this repository](report/main.pdf)) describes the rules, the records and what made them faster in four pages.
 
 The format follows [modded-nanogpt](https://github.com/KellerJordan/modded-nanogpt) and the
 [nanoTabPFN speedrun](https://github.com/borawhocodess/modded-nanotabpfn), which grew out of
@@ -338,6 +340,7 @@ The benchmark uses the clock at the first passing snapshot, as it does with a li
 | `tools/readme_figures.py`, `tools/readme_logo.py` | tool | the README figures and logo in `assets/` |
 | `slurm/record.sh` | frozen | launches the seeds and one watcher, launch ledger |
 | `slurm/*.sbatch` | hardware | Slurm jobs for training, the watcher, eval, export and the CatBoost reference |
+| `report/` | docs | the technical report ([arXiv:2612.48398](https://arxiv.org/abs/2612.48398), `main.pdf`), its LaTeX source and `figures.py` |
 | `records/` | results | one folder per record: launch ledger, crossing, logs, eval JSONs and the exact code of every seed |
 
 The eval data is not in git (see [Eval data](#eval-data)).
@@ -394,17 +397,18 @@ tabrun builds on the work of others:
 
 ## Citation
 
-If you use tabrun, please cite it. GitHub's "Cite this repository" button reads the same entry from
+If you use tabrun, please cite the [technical report](https://arxiv.org/abs/2612.48398). GitHub's "Cite this repository" button reads the same entry from
 `CITATION.cff`.
 
 ```bibtex
-@software{herre2026tabrun,
-  author  = {Herre, Markus},
-  title   = {{tabrun}: A Speedrun for Tabular Foundation Models},
-  year    = {2026},
-  version = {1.0.0},
-  url     = {https://github.com/m-herre/tabrun},
-  license = {Apache-2.0}
+@misc{herre2026tabrun,
+  title         = {{tabrun}: A Speedrun for Tabular Foundation Models},
+  author        = {Markus Herre},
+  year          = {2026},
+  eprint        = {2612.48398},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG},
+  url           = {https://arxiv.org/abs/2612.48398}
 }
 ```
 
