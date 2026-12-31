@@ -23,3 +23,15 @@ keywords:
   - speedrun
   - synthetic prior
   - TabArena
+preferred-citation:
+  type: article
+  title: "tabrun: A Speedrun for Tabular Foundation Models"
+  authors:
+    - given-names: Markus
+      family-names: Herre
+      affiliation: TU Clausthal
+  year: 2026
+  month: 12
+  journal: "arXiv preprint arXiv:2612.48398"
+  doi: 10.48550/arXiv.2612.48398
+  url: "https://arxiv.org/abs/2612.48398"
